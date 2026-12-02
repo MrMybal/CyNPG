@@ -1,0 +1,51 @@
+---
+id: quickstart
+title: Build and embed
+description: Build CPU or Vulkan targets and link them in your engine.
+section: Manual
+order: 1
+parent: overview
+revision: 1
+---
+
+## Get the dependencies {#dependencies}
+
+Use a C++20 compiler and CMake 3.24 or newer. The supplied presets require CMake 3.25+ and Ninja. On Windows, use an x64 Visual Studio developer shell. CyNNL must remain a separate source directory:
+
+```sh
+git clone https://github.com/MrMybal/CyNNL.git
+git -C CyNNL checkout e88089a84128bd4e9cea745d92d8e41def14fdcd
+git clone https://github.com/MrMybal/CyNPG.git
+cd CyNPG
+```
+
+## Build {#build}
+
+```sh
+cmake --preset cpu-release
+cmake --build --preset cpu-release
+ctest --preset cpu-release
+```
+
+This produces `cynpg_core`, `cynpg-tests-cpu` and the CPU benchmark. No GPU runtime is required.
+
+For Vulkan:
+
+```sh
+cmake --preset vk-release
+cmake --build --preset vk-release
+ctest --preset vk-release
+```
+
+The device must support Vulkan 1.3 and the features required by the selected CyNNL backend. CyNNL locates or downloads its shader compiler. Set `CYNNL_SLANGC_PATH` to an installed `slangc` when needed. A first Vulkan configuration may need network access for pinned dependencies.
+
+## Embed with CMake {#embedding}
+
+```cmake
+set(CYNNL_DIR "/path/to/CyNNL" CACHE PATH "")
+set(CYNPG_ENABLE_VULKAN OFF CACHE BOOL "")
+add_subdirectory(external/CyNPG)
+target_link_libraries(renderer PRIVATE cynpg::core)
+```
+
+Enable Vulkan and link `cynpg::vk` for command recording. Tests and benchmarks default off when CyNPG is a subproject. The C++ runtime has no Node.js, Python, PyTorch or CUDA dependency.

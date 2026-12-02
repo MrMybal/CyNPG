@@ -1,0 +1,1247 @@
+{
+  "schemaVersion": 1,
+  "name": "CyNPG — Cy Neural Path Guiding",
+  "version": "0.1.0",
+  "defaultLocale": "en",
+  "locales": [
+    {
+      "code": "en",
+      "label": "English"
+    },
+    {
+      "code": "fr",
+      "label": "Français"
+    }
+  ],
+  "aliases": {},
+  "pages": [
+    {
+      "id": "benchmarks",
+      "title": "Door scene and benchmark",
+      "description": "Run the indirect scene and interpret image and GPU timing outputs.",
+      "section": "Manual",
+      "order": 8,
+      "parent": "overview",
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"run\">Run the scene<a class=\"heading-anchor\" href=\"#/en/benchmarks/run\" aria-label=\"Link to Run the scene\">#</a></h2><p><code>cynpg-bench</code> traces two analytic rooms separated by a narrow opening. A one-sided light faces into the lit room, so illumination reaches the dark room through reflection. The camera faces receiving surfaces. After frame 30, the opening moves.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"L1\" data-line=\"1\">cynpg-bench <span class=\"token parameter variable\">--size</span> <span class=\"token number\">64</span> --gt-spp <span class=\"token number\">1024</span> <span class=\"token parameter variable\">--frames</span> <span class=\"token number\">45</span> --dump-images output/cpu</span><span class=\"code-line\" id=\"L2\" data-line=\"2\">cynpg-bench <span class=\"token parameter variable\">--vulkan</span> <span class=\"token parameter variable\">--size</span> <span class=\"token number\">256</span> --gt-spp <span class=\"token number\">1024</span> <span class=\"token parameter variable\">--frames</span> <span class=\"token number\">45</span> <span class=\"token parameter variable\">--alpha</span> .75 --train-batch <span class=\"token number\">32768</span> --train-steps <span class=\"token number\">2</span> --dump-images output/gpu</span></code></pre></div><p>The second command uses Balanced and a stronger training profile. Set <code>CYNPG_VK_DEVICE=NVIDIA</code> or <code>AMD</code> to select an adapter by name. Default frame inference/training uses first-surface batched guiding. <code>--all-bounces</code> adds live inline FP16 at subsequent vertices and has substantial per-ray cost. <code>--analytic-light</code> selects a deterministic-NEE point-light control.</p>\n<h2 id=\"images\">Image outputs<a class=\"heading-anchor\" href=\"#/en/benchmarks/images\" aria-label=\"Link to Image outputs\">#</a></h2><p>Exports include <code>gt.ppm</code>, <code>bsdf_4spp.ppm</code>, <code>guided_4spp_f30.ppm</code>, <code>guided_dynamic_f45.ppm</code> and <code>lobe_direction_viz.ppm</code>. Vulkan also writes a dynamic reference, per-frame metrics and an exact configuration file. Error is computed on linear RGB before display tone mapping.</p>\n<figure data-cydoc-module=\"gallery\" data-cydoc-id=\"door-images\" data-config=\"{&quot;id&quot;:&quot;door-images&quot;,&quot;controls&quot;:&quot;minimal&quot;,&quot;items&quot;:[{&quot;type&quot;:&quot;image&quot;,&quot;src&quot;:&quot;assets/screenshots/reference.png&quot;,&quot;alt&quot;:&quot;Independent 1024-SPP reference&quot;,&quot;id&quot;:&quot;media-1&quot;},{&quot;type&quot;:&quot;image&quot;,&quot;src&quot;:&quot;assets/screenshots/bsdf.png&quot;,&quot;alt&quot;:&quot;BSDF sampling at four samples per pixel&quot;,&quot;id&quot;:&quot;media-2&quot;},{&quot;type&quot;:&quot;image&quot;,&quot;src&quot;:&quot;assets/screenshots/guided.png&quot;,&quot;alt&quot;:&quot;CyNPG at four samples per pixel after online training&quot;,&quot;id&quot;:&quot;media-3&quot;}]}\"><p>Gallery · 3</p></figure><h2 id=\"timings\">Timestamp workload<a class=\"heading-anchor\" href=\"#/en/benchmarks/timings\" aria-label=\"Link to Timestamp workload\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\">cynpg-bench <span class=\"token parameter variable\">--vulkan</span> <span class=\"token parameter variable\">--throughput</span> --train-batch <span class=\"token number\">16384</span> --train-steps <span class=\"token number\">1</span> --dump-images output/timing</span><span class=\"code-line\" id=\"code-2-L2\" data-line=\"2\">cynpg-bench <span class=\"token parameter variable\">--vulkan</span> <span class=\"token parameter variable\">--throughput</span> --sample-count <span class=\"token number\">65536</span></span></code></pre></div><p>The full workload covers Lite/Balanced/Ultra at 1080p and 1440p. It reports a median of seven GPU timestamp runs after a warmup. Requested and actual backends are separate columns; a CoopVec request currently resolves to CoopMat or FP16. Frame budget depends on device and allocation size; large integrated-GPU workloads can exceed real-time budgets.</p>\n",
+      "text": "Run the scene # cynpg-bench traces two analytic rooms separated by a narrow opening. A one-sided light faces into the lit room, so illumination reaches the dark room through reflection. The camera faces receiving surfaces. After frame 30, the opening moves. sh Copy cynpg-bench --size 64 --gt-spp 1024 --frames 45 --dump-images output/cpu cynpg-bench --vulkan --size 256 --gt-spp 1024 --frames 45 --alpha .75 --train-batch 32768 --train-steps 2 --dump-images output/gpu The second command uses Balanced and a stronger training profile. Set CYNPG_VK_DEVICE=NVIDIA or AMD to select an adapter by name. Default frame inference/training uses first-surface batched guiding. --all-bounces adds live inline FP16 at subsequent vertices and has substantial per-ray cost. --analytic-light selects a deterministic-NEE point-light control. Image outputs # Exports include gt.ppm , bsdf_4spp.ppm , guided_4spp_f30.ppm , guided_dynamic_f45.ppm and lobe_direction_viz.ppm . Vulkan also writes a dynamic reference, per-frame metrics and an exact configuration file. Error is computed on linear RGB before display tone mapping. Gallery · 3 Timestamp workload # sh Copy cynpg-bench --vulkan --throughput --train-batch 16384 --train-steps 1 --dump-images output/timing cynpg-bench --vulkan --throughput --sample-count 65536 The full workload covers Lite/Balanced/Ultra at 1080p and 1440p. It reports a median of seven GPU timestamp runs after a warmup. Requested and actual backends are separate columns; a CoopVec request currently resolves to CoopMat or FP16. Frame budget depends on device and allocation size; large integrated-GPU workloads can exceed real-time budgets. cynpg-bench --size 64 --gt-spp 1024 --frames 45 --dump-images output/cpu cynpg-bench --vulkan --size 256 --gt-spp 1024 --frames 45 --alpha .75 --train-batch 32768 --train-steps 2 --dump-images output/gpu cynpg-bench --vulkan --throughput --train-batch 16384 --train-steps 1 --dump-images output/timing cynpg-bench --vulkan --throughput --sample-count 65536",
+      "headings": [
+        {
+          "id": "run",
+          "text": "Run the scene",
+          "level": 2
+        },
+        {
+          "id": "images",
+          "text": "Image outputs",
+          "level": 2
+        },
+        {
+          "id": "timings",
+          "text": "Timestamp workload",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "code-2-L1",
+        "code-2-L2"
+      ],
+      "searchSections": [
+        {
+          "anchor": "run",
+          "start": 16,
+          "end": 827
+        },
+        {
+          "anchor": "images",
+          "start": 844,
+          "end": 1122
+        },
+        {
+          "anchor": "timings",
+          "start": 1144,
+          "end": 1655
+        }
+      ],
+      "languages": [
+        "bash"
+      ],
+      "code": "cynpg-bench --size 64 --gt-spp 1024 --frames 45 --dump-images output/cpu\ncynpg-bench --vulkan --size 256 --gt-spp 1024 --frames 45 --alpha .75 --train-batch 32768 --train-steps 2 --dump-images output/gpu\ncynpg-bench --vulkan --throughput --train-batch 16384 --train-steps 1 --dump-images output/timing\ncynpg-bench --vulkan --throughput --sample-count 65536",
+      "assets": [
+        "assets/screenshots/reference.png",
+        "assets/screenshots/bsdf.png",
+        "assets/screenshots/guided.png"
+      ],
+      "links": [],
+      "kind": "guide"
+    },
+    {
+      "id": "configuration",
+      "title": "Configure guiding",
+      "description": "Select network shapes, batch capacities and estimator controls.",
+      "section": "Manual",
+      "order": 2,
+      "parent": "overview",
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"presets\">Presets<a class=\"heading-anchor\" href=\"#/en/configuration/presets\" aria-label=\"Link to Presets\">#</a></h2><table>\n<thead>\n<tr>\n<th>Preset</th>\n<th>Encoding</th>\n<th>Hidden MLP</th>\n<th>Lobes</th>\n<th>Raw / padded outputs</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>Lite</td>\n<td>HashGrid 6×2, 2^13; optional TriangleWave</td>\n<td>2×32</td>\n<td>4</td>\n<td>20 / 32</td>\n</tr>\n<tr>\n<td>Balanced</td>\n<td>HashGrid 8×2, 2^14 + SH2</td>\n<td>2×64</td>\n<td>4</td>\n<td>20 / 32</td>\n</tr>\n<tr>\n<td>Ultra</td>\n<td>HashGrid 10×2, 2^15 + SH2</td>\n<td>3×64</td>\n<td>8</td>\n<td>40 / 48</td>\n</tr>\n</tbody></table>\n<p>CyNNL aligns CompositeEncoding output to 16. The final MLP activation is None. All presets use radiance guiding; roughness is reserved metadata and is not encoded. Lite&#39;s <code>liteTriangleWave=true</code> selects its analytic encoding alternative.</p>\n<h2 id=\"bounds\">Scene bounds and samples<a class=\"heading-anchor\" href=\"#/en/configuration/bounds\" aria-label=\"Link to Scene bounds and samples\">#</a></h2><p>Set <code>NpgConfig::bounds</code> to finite, nondegenerate world-space bounds. Queries contain a world position, a normal and roughness. Positions are normalized and clamped to [0,1]; Balanced/Ultra also normalize the normal and encode it with SH2. Keep the same bounds for training and inference.</p>\n<h2 id=\"capacity\">Capacities<a class=\"heading-anchor\" href=\"#/en/configuration/capacity\" aria-label=\"Link to Capacities\">#</a></h2><p><code>maxInferBatchSize</code> defaults to 1,048,576, <code>maxTrainBatchSize</code> to 16,384. Both must be positive and training capacity cannot exceed inference capacity. A GPU input allocation must cover the declared maximum, even for an indirect counter.</p>\n<p>Each query occupies 32 bytes. Each training sample occupies 64 bytes. GPU output is a flat sample-major array of <code>count*lobeCount</code> 32-byte lobes. This output differs from the CPU <code>VmfMixture</code> structure. Check device storage/dispatch limits and available memory when choosing capacities.</p>\n<h2 id=\"controls\">Learning controls<a class=\"heading-anchor\" href=\"#/en/configuration/controls\" aria-label=\"Link to Learning controls\">#</a></h2><p>Defaults: <code>alpha=.5</code>, <code>kappaMax=500</code>, <code>gradientClip=100</code>, <code>maxTrainingWeight=100</code>, <code>learningRate=.01</code>, <code>emaDecay=.9</code>, <code>initialKappa=16</code>, <code>seed=42</code>.</p>\n<p>Alpha must stay in [0.25,0.75]. Training clamps change the learned proposal; they must never clamp the rendering throughput. Read the <a href=\"#/en/sampling/mis\">sampling contract</a> before changing estimator logic.</p>\n",
+      "text": "Presets # Preset Encoding Hidden MLP Lobes Raw / padded outputs Lite HashGrid 6×2, 2^13; optional TriangleWave 2×32 4 20 / 32 Balanced HashGrid 8×2, 2^14 + SH2 2×64 4 20 / 32 Ultra HashGrid 10×2, 2^15 + SH2 3×64 8 40 / 48 CyNNL aligns CompositeEncoding output to 16. The final MLP activation is None. All presets use radiance guiding; roughness is reserved metadata and is not encoded. Lite's liteTriangleWave=true selects its analytic encoding alternative. Scene bounds and samples # Set NpgConfig::bounds to finite, nondegenerate world-space bounds. Queries contain a world position, a normal and roughness. Positions are normalized and clamped to [0,1]; Balanced/Ultra also normalize the normal and encode it with SH2. Keep the same bounds for training and inference. Capacities # maxInferBatchSize defaults to 1,048,576, maxTrainBatchSize to 16,384. Both must be positive and training capacity cannot exceed inference capacity. A GPU input allocation must cover the declared maximum, even for an indirect counter. Each query occupies 32 bytes. Each training sample occupies 64 bytes. GPU output is a flat sample-major array of count*lobeCount 32-byte lobes. This output differs from the CPU VmfMixture structure. Check device storage/dispatch limits and available memory when choosing capacities. Learning controls # Defaults: alpha=.5 , kappaMax=500 , gradientClip=100 , maxTrainingWeight=100 , learningRate=.01 , emaDecay=.9 , initialKappa=16 , seed=42 . Alpha must stay in [0.25,0.75]. Training clamps change the learned proposal; they must never clamp the rendering throughput. Read the sampling contract before changing estimator logic.",
+      "headings": [
+        {
+          "id": "presets",
+          "text": "Presets",
+          "level": 2
+        },
+        {
+          "id": "bounds",
+          "text": "Scene bounds and samples",
+          "level": 2
+        },
+        {
+          "id": "capacity",
+          "text": "Capacities",
+          "level": 2
+        },
+        {
+          "id": "controls",
+          "text": "Learning controls",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "searchSections": [
+        {
+          "anchor": "presets",
+          "start": 10,
+          "end": 457
+        },
+        {
+          "anchor": "bounds",
+          "start": 485,
+          "end": 770
+        },
+        {
+          "anchor": "capacity",
+          "start": 784,
+          "end": 1300
+        },
+        {
+          "anchor": "controls",
+          "start": 1321,
+          "end": 1645
+        }
+      ],
+      "languages": [],
+      "code": "",
+      "assets": [],
+      "links": [
+        "#/en/sampling/mis"
+      ],
+      "kind": "guide"
+    },
+    {
+      "id": "cpu",
+      "title": "CPU integration",
+      "description": "Create a CPU session, query a guide and sample its defensive mixture.",
+      "section": "Manual",
+      "order": 3,
+      "parent": "overview",
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"query\">Create and query<a class=\"heading-anchor\" href=\"#/en/cpu/query\" aria-label=\"Link to Create and query\">#</a></h2><p>Include <code>&lt;cynpg/core/session.hpp&gt;</code> and link <code>cynpg::core</code>. Check the Result/Status returned by creation, queries and training. Sessions reuse scratch and are not thread-safe.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>cpp</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-cpp\"><span class=\"code-line\" id=\"L1\" data-line=\"1\"><span class=\"token macro property\"><span class=\"token directive-hash\">#</span><span class=\"token directive keyword\">include</span> <span class=\"token string\">&lt;cynpg/core/session.hpp></span></span></span><span class=\"code-line\" id=\"L2\" data-line=\"2\"><span class=\"token macro property\"><span class=\"token directive-hash\">#</span><span class=\"token directive keyword\">include</span> <span class=\"token string\">&lt;iostream></span></span></span><span class=\"code-line\" id=\"L3\" data-line=\"3\"> </span><span class=\"code-line\" id=\"L4\" data-line=\"4\"><span class=\"token keyword\">int</span> <span class=\"token function\">main</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span> <span class=\"token punctuation\">{</span></span><span class=\"code-line\" id=\"L5\" data-line=\"5\">    cynpg<span class=\"token double-colon punctuation\">::</span>NpgConfig cfg<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L6\" data-line=\"6\">    <span class=\"token keyword\">auto</span> created <span class=\"token operator\">=</span> cynpg<span class=\"token double-colon punctuation\">::</span><span class=\"token class-name\">CpuNpgSession</span><span class=\"token double-colon punctuation\">::</span><span class=\"token function\">create</span><span class=\"token punctuation\">(</span>cfg<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L7\" data-line=\"7\">    <span class=\"token keyword\">if</span> <span class=\"token punctuation\">(</span><span class=\"token operator\">!</span>created<span class=\"token punctuation\">)</span> <span class=\"token keyword\">return</span> <span class=\"token number\">1</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L8\" data-line=\"8\">    <span class=\"token keyword\">auto</span> session <span class=\"token operator\">=</span> std<span class=\"token double-colon punctuation\">::</span><span class=\"token function\">move</span><span class=\"token punctuation\">(</span>created<span class=\"token punctuation\">)</span><span class=\"token punctuation\">.</span><span class=\"token function\">value</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L9\" data-line=\"9\">    cynpg<span class=\"token double-colon punctuation\">::</span>GuideQuery query<span class=\"token punctuation\">{</span><span class=\"token punctuation\">{</span><span class=\"token number\">0</span><span class=\"token punctuation\">,</span><span class=\"token number\">1</span><span class=\"token punctuation\">,</span><span class=\"token number\">0</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">,</span><span class=\"token number\">0</span><span class=\"token punctuation\">,</span><span class=\"token punctuation\">{</span><span class=\"token number\">0</span><span class=\"token punctuation\">,</span><span class=\"token number\">1</span><span class=\"token punctuation\">,</span><span class=\"token number\">0</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">,</span><span class=\"token number\">1</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L10\" data-line=\"10\">    cynpg<span class=\"token double-colon punctuation\">::</span>VmfMixture guide<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L11\" data-line=\"11\">    <span class=\"token keyword\">if</span> <span class=\"token punctuation\">(</span><span class=\"token operator\">!</span>session<span class=\"token punctuation\">.</span><span class=\"token function\">queryGuide</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">{</span><span class=\"token operator\">&amp;</span>query<span class=\"token punctuation\">,</span><span class=\"token number\">1</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">,</span><span class=\"token punctuation\">{</span><span class=\"token operator\">&amp;</span>guide<span class=\"token punctuation\">,</span><span class=\"token number\">1</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span> <span class=\"token keyword\">return</span> <span class=\"token number\">1</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L12\" data-line=\"12\">    cynpg<span class=\"token double-colon punctuation\">::</span>Rng <span class=\"token function\">rng</span><span class=\"token punctuation\">(</span><span class=\"token number\">123</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L13\" data-line=\"13\">    <span class=\"token keyword\">auto</span> sample <span class=\"token operator\">=</span> cynpg<span class=\"token double-colon punctuation\">::</span><span class=\"token function\">cynpgSampleGuidedMis</span><span class=\"token punctuation\">(</span></span><span class=\"code-line\" id=\"L14\" data-line=\"14\">        guide<span class=\"token punctuation\">,</span></span><span class=\"code-line\" id=\"L15\" data-line=\"15\">        <span class=\"token punctuation\">[</span><span class=\"token operator\">&amp;</span><span class=\"token punctuation\">]</span><span class=\"token punctuation\">(</span>cynpg<span class=\"token double-colon punctuation\">::</span>Rng<span class=\"token operator\">&amp;</span> r<span class=\"token punctuation\">)</span> <span class=\"token punctuation\">{</span></span><span class=\"code-line\" id=\"L16\" data-line=\"16\">            <span class=\"token keyword\">return</span> cynpg<span class=\"token double-colon punctuation\">::</span><span class=\"token function\">sampleCosineHemisphere</span><span class=\"token punctuation\">(</span>query<span class=\"token punctuation\">.</span>normal<span class=\"token punctuation\">,</span>r<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L17\" data-line=\"17\">        <span class=\"token punctuation\">}</span><span class=\"token punctuation\">,</span></span><span class=\"code-line\" id=\"L18\" data-line=\"18\">        <span class=\"token punctuation\">[</span><span class=\"token operator\">&amp;</span><span class=\"token punctuation\">]</span><span class=\"token punctuation\">(</span>cynpg<span class=\"token double-colon punctuation\">::</span>Vec3 wi<span class=\"token punctuation\">)</span> <span class=\"token punctuation\">{</span></span><span class=\"code-line\" id=\"L19\" data-line=\"19\">            <span class=\"token keyword\">return</span> cynpg<span class=\"token double-colon punctuation\">::</span><span class=\"token function\">cosineHemispherePdf</span><span class=\"token punctuation\">(</span>query<span class=\"token punctuation\">.</span>normal<span class=\"token punctuation\">,</span>wi<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L20\" data-line=\"20\">        <span class=\"token punctuation\">}</span><span class=\"token punctuation\">,</span> cfg<span class=\"token punctuation\">.</span>alpha<span class=\"token punctuation\">,</span> rng<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L21\" data-line=\"21\">    std<span class=\"token double-colon punctuation\">::</span>cout <span class=\"token operator\">&lt;&lt;</span> sample<span class=\"token punctuation\">.</span>pdf <span class=\"token operator\">&lt;&lt;</span> <span class=\"token char\">'\\n'</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L22\" data-line=\"22\"><span class=\"token punctuation\">}</span></span></code></pre></div><p>The sample contains a unit direction, the combined generating PDF and a strategy flag. Trace the direction in the host renderer, evaluate its BSDF contribution, and divide by that returned PDF.</p>\n<h2 id=\"api\">Public session operations<a class=\"heading-anchor\" href=\"#/en/cpu/api\" aria-label=\"Link to Public session operations\">#</a></h2><table>\n<thead>\n<tr>\n<th>Operation</th>\n<th>Inputs and result</th>\n</tr>\n</thead>\n<tbody><tr>\n<td><code>create(config)</code></td>\n<td>Validates configuration and creates the CyNNL network</td>\n</tr>\n<tr>\n<td><code>queryGuide(queries, output, useEma=true)</code></td>\n<td>Equal-size spans; writes one mixture per query</td>\n</tr>\n<tr>\n<td><code>trainStep(samples)</code></td>\n<td>Returns mean KL, mean training weight, pseudo-L2 and sample count</td>\n</tr>\n<tr>\n<td><code>config()</code>, <code>network()</code></td>\n<td>Read-only configuration and CyNNL inspection</td>\n</tr>\n</tbody></table>\n<p>Empty batches are accepted. Invalid query values, non-unit training directions and nonpositive generating PDFs are rejected. The output span must exactly match query count and respect the configured capacity. See <a href=\"#/en/training/collect\">training</a> for complete observation records.</p>\n",
+      "text": "Create and query # Include <cynpg/core/session.hpp> and link cynpg::core . Check the Result/Status returned by creation, queries and training. Sessions reuse scratch and are not thread-safe. cpp Copy # include <cynpg/core/session.hpp> # include <iostream> int main ( ) { cynpg :: NpgConfig cfg ; auto created = cynpg :: CpuNpgSession :: create ( cfg ) ; if ( ! created ) return 1 ; auto session = std :: move ( created ) . value ( ) ; cynpg :: GuideQuery query { { 0 , 1 , 0 } , 0 , { 0 , 1 , 0 } , 1 } ; cynpg :: VmfMixture guide ; if ( ! session . queryGuide ( { & query , 1 } , { & guide , 1 } ) ) return 1 ; cynpg :: Rng rng ( 123 ) ; auto sample = cynpg :: cynpgSampleGuidedMis ( guide , [ & ] ( cynpg :: Rng & r ) { return cynpg :: sampleCosineHemisphere ( query . normal , r ) ; } , [ & ] ( cynpg :: Vec3 wi ) { return cynpg :: cosineHemispherePdf ( query . normal , wi ) ; } , cfg . alpha , rng ) ; std :: cout << sample . pdf << '\\n' ; } The sample contains a unit direction, the combined generating PDF and a strategy flag. Trace the direction in the host renderer, evaluate its BSDF contribution, and divide by that returned PDF. Public session operations # Operation Inputs and result create(config) Validates configuration and creates the CyNNL network queryGuide(queries, output, useEma=true) Equal-size spans; writes one mixture per query trainStep(samples) Returns mean KL, mean training weight, pseudo-L2 and sample count config() , network() Read-only configuration and CyNNL inspection Empty batches are accepted. Invalid query values, non-unit training directions and nonpositive generating PDFs are rejected. The output span must exactly match query count and respect the configured capacity. See training for complete observation records. #include <cynpg/core/session.hpp> #include <iostream> int main() { cynpg::NpgConfig cfg; auto created = cynpg::CpuNpgSession::create(cfg); if (!created) return 1; auto session = std::move(created).value(); cynpg::GuideQuery query{{0,1,0},0,{0,1,0},1}; cynpg::VmfMixture guide; if (!session.queryGuide({&query,1},{&guide,1})) return 1; cynpg::Rng rng(123); auto sample = cynpg::cynpgSampleGuidedMis( guide, [&](cynpg::Rng& r) { return cynpg::sampleCosineHemisphere(query.normal,r); }, [&](cynpg::Vec3 wi) { return cynpg::cosineHemispherePdf(query.normal,wi); }, cfg.alpha, rng); std::cout << sample.pdf << '\\n'; }",
+      "headings": [
+        {
+          "id": "query",
+          "text": "Create and query",
+          "level": 2
+        },
+        {
+          "id": "api",
+          "text": "Public session operations",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6",
+        "L7",
+        "L8",
+        "L9",
+        "L10",
+        "L11",
+        "L12",
+        "L13",
+        "L14",
+        "L15",
+        "L16",
+        "L17",
+        "L18",
+        "L19",
+        "L20",
+        "L21",
+        "L22"
+      ],
+      "searchSections": [
+        {
+          "anchor": "query",
+          "start": 19,
+          "end": 1140
+        },
+        {
+          "anchor": "api",
+          "start": 1169,
+          "end": 1760
+        }
+      ],
+      "languages": [
+        "cpp"
+      ],
+      "code": "#include <cynpg/core/session.hpp>\n#include <iostream>\n\nint main() {\n    cynpg::NpgConfig cfg;\n    auto created = cynpg::CpuNpgSession::create(cfg);\n    if (!created) return 1;\n    auto session = std::move(created).value();\n    cynpg::GuideQuery query{{0,1,0},0,{0,1,0},1};\n    cynpg::VmfMixture guide;\n    if (!session.queryGuide({&query,1},{&guide,1})) return 1;\n    cynpg::Rng rng(123);\n    auto sample = cynpg::cynpgSampleGuidedMis(\n        guide,\n        [&](cynpg::Rng& r) {\n            return cynpg::sampleCosineHemisphere(query.normal,r);\n        },\n        [&](cynpg::Vec3 wi) {\n            return cynpg::cosineHemispherePdf(query.normal,wi);\n        }, cfg.alpha, rng);\n    std::cout << sample.pdf << '\\n';\n}",
+      "assets": [],
+      "links": [
+        "#/en/training/collect"
+      ],
+      "kind": "guide"
+    },
+    {
+      "id": "licensing",
+      "title": "Licensing and redistribution",
+      "description": "Keep the library and documentation dependency notices.",
+      "section": "Manual",
+      "order": 9,
+      "parent": "overview",
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"license\">Library license<a class=\"heading-anchor\" href=\"#/en/licensing/license\" aria-label=\"Link to Library license\">#</a></h2><p>CyNPG uses the MIT license. CyNNL remains an external MIT dependency and supplies the neural implementation. Keep applicable copyright and permission notices when redistributing source or compiled components.</p>\n<table>\n<thead>\n<tr>\n<th>Component</th>\n<th>Terms</th>\n<th>Scope</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>CyNPG</td>\n<td>MIT</td>\n<td>C++/Slang guiding and benchmark</td>\n</tr>\n<tr>\n<td>CyNNL v0.2</td>\n<td>MIT</td>\n<td>Neural encoding, inference, training and EMA</td>\n</tr>\n<tr>\n<td>volk</td>\n<td>MIT</td>\n<td>Optional Vulkan loader</td>\n</tr>\n<tr>\n<td>Vulkan-Headers</td>\n<td>MIT OR Apache-2.0</td>\n<td>Optional Vulkan headers; MIT option available</td>\n</tr>\n<tr>\n<td>Slang</td>\n<td>MIT and component notices</td>\n<td>Build-time compiler, not linked by CyNPG</td>\n</tr>\n<tr>\n<td>CyDoc 0.2.0</td>\n<td>MIT</td>\n<td>Documentation generation and distributed reader</td>\n</tr>\n<tr>\n<td>marked, Prism, esbuild</td>\n<td>MIT</td>\n<td>Documentation compilation/highlighting/bundling</td>\n</tr>\n</tbody></table>\n<p>The reader&#39;s notices are distributed under <code>DocData/assets/licenses/</code>. This table is an index, not a replacement for their complete texts. The C++ library runtime does not need Node.js or CyDoc.</p>\n<h2 id=\"references\">References<a class=\"heading-anchor\" href=\"#/en/licensing/references\" aria-label=\"Link to References\">#</a></h2><p>The independent mathematical implementation follows <a href=\"https://neuropara.github.io/\" target=\"_blank\" rel=\"noopener noreferrer\">Neural Parametric Mixtures for Path Guiding</a> by Dong, Wang and Li, and <a href=\"https://www.mitsuba-renderer.org/~wenzel/files/vmf.pdf\" target=\"_blank\" rel=\"noopener noreferrer\">stable vMF sampling</a> described by Jakob.</p>\n<p>The source repository is <a href=\"https://github.com/MrMybal/CyNPG\" target=\"_blank\" rel=\"noopener noreferrer\">MrMybal/CyNPG</a>, the neural dependency is <a href=\"https://github.com/MrMybal/CyNNL\" target=\"_blank\" rel=\"noopener noreferrer\">MrMybal/CyNNL</a>, and documentation tooling is <a href=\"https://github.com/MrMybal/CyDoc\" target=\"_blank\" rel=\"noopener noreferrer\">MrMybal/CyDoc</a>. Use the repository issue tracker for software problems; a source distribution does not establish a stable/alpha/beta designation.</p>\n",
+      "text": "Library license # CyNPG uses the MIT license. CyNNL remains an external MIT dependency and supplies the neural implementation. Keep applicable copyright and permission notices when redistributing source or compiled components. Component Terms Scope CyNPG MIT C++/Slang guiding and benchmark CyNNL v0.2 MIT Neural encoding, inference, training and EMA volk MIT Optional Vulkan loader Vulkan-Headers MIT OR Apache-2.0 Optional Vulkan headers; MIT option available Slang MIT and component notices Build-time compiler, not linked by CyNPG CyDoc 0.2.0 MIT Documentation generation and distributed reader marked, Prism, esbuild MIT Documentation compilation/highlighting/bundling The reader's notices are distributed under DocData/assets/licenses/ . This table is an index, not a replacement for their complete texts. The C++ library runtime does not need Node.js or CyDoc. References # The independent mathematical implementation follows Neural Parametric Mixtures for Path Guiding by Dong, Wang and Li, and stable vMF sampling described by Jakob. The source repository is MrMybal/CyNPG , the neural dependency is MrMybal/CyNNL , and documentation tooling is MrMybal/CyDoc . Use the repository issue tracker for software problems; a source distribution does not establish a stable/alpha/beta designation.",
+      "headings": [
+        {
+          "id": "license",
+          "text": "Library license",
+          "level": 2
+        },
+        {
+          "id": "references",
+          "text": "References",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "searchSections": [
+        {
+          "anchor": "license",
+          "start": 18,
+          "end": 867
+        },
+        {
+          "anchor": "references",
+          "start": 881,
+          "end": 1299
+        }
+      ],
+      "languages": [],
+      "code": "",
+      "assets": [],
+      "links": [
+        "https://neuropara.github.io/",
+        "https://www.mitsuba-renderer.org/~wenzel/files/vmf.pdf",
+        "https://github.com/MrMybal/CyNPG",
+        "https://github.com/MrMybal/CyNNL",
+        "https://github.com/MrMybal/CyDoc"
+      ],
+      "kind": "guide"
+    },
+    {
+      "id": "overview",
+      "title": "CyNPG overview",
+      "description": "Choose a path-guiding integration for your renderer.",
+      "section": "Manual",
+      "order": 0,
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"start\">Start with your renderer<a class=\"heading-anchor\" href=\"#/en/overview/start\" aria-label=\"Link to Start with your renderer\">#</a></h2><p>CyNPG 0.1.0 learns directional proposals for indirect path tracing. It consumes CyNNL v0.2 for neural encoding, MLP inference, Adam and EMA. The library supplies sampling and command recording; your renderer supplies geometry, the BSDF and traced incident radiance.</p>\n<ul>\n<li><a href=\"#/en/quickstart/build\">Build the library</a> with a CPU-only or Vulkan configuration.</li>\n<li><a href=\"#/en/configuration/presets\">Choose a preset</a> and scene bounds.</li>\n<li><a href=\"#/en/cpu/query\">Use the CPU session</a> or <a href=\"#/en/vulkan/record\">record Vulkan work</a>.</li>\n<li><a href=\"#/en/shaders/inline\">Import the inline Slang module</a>.</li>\n<li><a href=\"#/en/sampling/mis\">Preserve the estimator contract</a> and <a href=\"#/en/training/collect\">train from ray observations</a>.</li>\n<li><a href=\"#/en/benchmarks/run\">Run the door benchmark</a>.</li>\n</ul>\n<h2 id=\"paths\">Two integration paths<a class=\"heading-anchor\" href=\"#/en/overview/paths\" aria-label=\"Link to Two integration paths\">#</a></h2><p>The batched path prepares queries, runs CyNNL fused inference and decodes four or eight spherical lobes. It fits wavefront ray queues and supports a GPU count buffer. Inline Slang reads the same live EMA buffers through read-only BufferSlices.</p>\n<p>The host owns its Vulkan device and frame submission. A CPU build requires neither Vulkan nor Slang. CyDoc 0.2.0 supplies this bilingual offline reader; its version is independent of CyNPG and CyNNL.</p>\n<h2 id=\"image\">Indirect lighting example<a class=\"heading-anchor\" href=\"#/en/overview/image\" aria-label=\"Link to Indirect lighting example\">#</a></h2><p>The comparison shows the receiving surfaces in a dark room connected to a lit room by a narrow opening. Both low-sample images use four samples per pixel. The reference uses 1024 samples per pixel. Display images are tonemapped; numerical error is evaluated in linear RGB.</p>\n<figure data-cydoc-module=\"image\" data-cydoc-id=\"door-comparison\" data-config=\"{&quot;id&quot;:&quot;door-comparison&quot;,&quot;src&quot;:&quot;assets/screenshots/door-comparison-en.png&quot;,&quot;alt&quot;:&quot;Reference, BSDF sampling and neural guiding in the indirect door scene&quot;,&quot;controls&quot;:&quot;minimal&quot;}\"><img src=\"assets/screenshots/door-comparison-en.png\" alt=\"Reference, BSDF sampling and neural guiding in the indirect door scene\" loading=\"lazy\" decoding=\"async\"></figure><p>See <a href=\"#/en/licensing/license\">licensing</a> before redistributing the library or reader.</p>\n",
+      "text": "Start with your renderer # CyNPG 0.1.0 learns directional proposals for indirect path tracing. It consumes CyNNL v0.2 for neural encoding, MLP inference, Adam and EMA. The library supplies sampling and command recording; your renderer supplies geometry, the BSDF and traced incident radiance. Build the library with a CPU-only or Vulkan configuration. Choose a preset and scene bounds. Use the CPU session or record Vulkan work . Import the inline Slang module . Preserve the estimator contract and train from ray observations . Run the door benchmark . Two integration paths # The batched path prepares queries, runs CyNNL fused inference and decodes four or eight spherical lobes. It fits wavefront ray queues and supports a GPU count buffer. Inline Slang reads the same live EMA buffers through read-only BufferSlices. The host owns its Vulkan device and frame submission. A CPU build requires neither Vulkan nor Slang. CyDoc 0.2.0 supplies this bilingual offline reader; its version is independent of CyNPG and CyNNL. Indirect lighting example # The comparison shows the receiving surfaces in a dark room connected to a lit room by a narrow opening. Both low-sample images use four samples per pixel. The reference uses 1024 samples per pixel. Display images are tonemapped; numerical error is evaluated in linear RGB. See licensing before redistributing the library or reader.",
+      "headings": [
+        {
+          "id": "start",
+          "text": "Start with your renderer",
+          "level": 2
+        },
+        {
+          "id": "paths",
+          "text": "Two integration paths",
+          "level": 2
+        },
+        {
+          "id": "image",
+          "text": "Indirect lighting example",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "searchSections": [
+        {
+          "anchor": "start",
+          "start": 27,
+          "end": 553
+        },
+        {
+          "anchor": "paths",
+          "start": 578,
+          "end": 1021
+        },
+        {
+          "anchor": "image",
+          "start": 1050,
+          "end": 1381
+        }
+      ],
+      "languages": [],
+      "code": "",
+      "assets": [
+        "assets/screenshots/door-comparison-en.png"
+      ],
+      "links": [
+        "#/en/quickstart/build",
+        "#/en/configuration/presets",
+        "#/en/cpu/query",
+        "#/en/vulkan/record",
+        "#/en/shaders/inline",
+        "#/en/sampling/mis",
+        "#/en/training/collect",
+        "#/en/benchmarks/run",
+        "#/en/licensing/license"
+      ],
+      "kind": "guide"
+    },
+    {
+      "id": "quickstart",
+      "title": "Build and embed",
+      "description": "Build CPU or Vulkan targets and link them in your engine.",
+      "section": "Manual",
+      "order": 1,
+      "parent": "overview",
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"dependencies\">Get the dependencies<a class=\"heading-anchor\" href=\"#/en/quickstart/dependencies\" aria-label=\"Link to Get the dependencies\">#</a></h2><p>Use a C++20 compiler and CMake 3.24 or newer. The supplied presets require CMake 3.25+ and Ninja. On Windows, use an x64 Visual Studio developer shell. CyNNL must remain a separate source directory:</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"L1\" data-line=\"1\"><span class=\"token function\">git</span> clone https://github.com/MrMybal/CyNNL.git</span><span class=\"code-line\" id=\"L2\" data-line=\"2\"><span class=\"token function\">git</span> <span class=\"token parameter variable\">-C</span> CyNNL checkout e88089a84128bd4e9cea745d92d8e41def14fdcd</span><span class=\"code-line\" id=\"L3\" data-line=\"3\"><span class=\"token function\">git</span> clone https://github.com/MrMybal/CyNPG.git</span><span class=\"code-line\" id=\"L4\" data-line=\"4\"><span class=\"token builtin class-name\">cd</span> CyNPG</span></code></pre></div><h2 id=\"build\">Build<a class=\"heading-anchor\" href=\"#/en/quickstart/build\" aria-label=\"Link to Build\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\">cmake <span class=\"token parameter variable\">--preset</span> cpu-release</span><span class=\"code-line\" id=\"code-2-L2\" data-line=\"2\">cmake <span class=\"token parameter variable\">--build</span> <span class=\"token parameter variable\">--preset</span> cpu-release</span><span class=\"code-line\" id=\"code-2-L3\" data-line=\"3\">ctest <span class=\"token parameter variable\">--preset</span> cpu-release</span></code></pre></div><p>This produces <code>cynpg_core</code>, <code>cynpg-tests-cpu</code> and the CPU benchmark. No GPU runtime is required.</p>\n<p>For Vulkan:</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"code-3-L1\" data-line=\"1\">cmake <span class=\"token parameter variable\">--preset</span> vk-release</span><span class=\"code-line\" id=\"code-3-L2\" data-line=\"2\">cmake <span class=\"token parameter variable\">--build</span> <span class=\"token parameter variable\">--preset</span> vk-release</span><span class=\"code-line\" id=\"code-3-L3\" data-line=\"3\">ctest <span class=\"token parameter variable\">--preset</span> vk-release</span></code></pre></div><p>The device must support Vulkan 1.3 and the features required by the selected CyNNL backend. CyNNL locates or downloads its shader compiler. Set <code>CYNNL_SLANGC_PATH</code> to an installed <code>slangc</code> when needed. A first Vulkan configuration may need network access for pinned dependencies.</p>\n<h2 id=\"embedding\">Embed with CMake<a class=\"heading-anchor\" href=\"#/en/quickstart/embedding\" aria-label=\"Link to Embed with CMake\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>cmake</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-cmake\"><span class=\"code-line\" id=\"code-4-L1\" data-line=\"1\"><span class=\"token keyword\">set</span><span class=\"token punctuation\">(</span>CYNNL_DIR <span class=\"token string\">\"/path/to/CyNNL\"</span> <span class=\"token variable\">CACHE</span> PATH <span class=\"token string\">\"\"</span><span class=\"token punctuation\">)</span></span><span class=\"code-line\" id=\"code-4-L2\" data-line=\"2\"><span class=\"token keyword\">set</span><span class=\"token punctuation\">(</span>CYNPG_ENABLE_VULKAN <span class=\"token boolean\">OFF</span> <span class=\"token variable\">CACHE</span> BOOL <span class=\"token string\">\"\"</span><span class=\"token punctuation\">)</span></span><span class=\"code-line\" id=\"code-4-L3\" data-line=\"3\"><span class=\"token keyword\">add_subdirectory</span><span class=\"token punctuation\">(</span>external/CyNPG<span class=\"token punctuation\">)</span></span><span class=\"code-line\" id=\"code-4-L4\" data-line=\"4\"><span class=\"token keyword\">target_link_libraries</span><span class=\"token punctuation\">(</span>renderer <span class=\"token namespace\">PRIVATE</span> <span class=\"token inserted class-name\">cynpg::core</span><span class=\"token punctuation\">)</span></span></code></pre></div><p>Enable Vulkan and link <code>cynpg::vk</code> for command recording. Tests and benchmarks default off when CyNPG is a subproject. The C++ runtime has no Node.js, Python, PyTorch or CUDA dependency.</p>\n",
+      "text": "Get the dependencies # Use a C++20 compiler and CMake 3.24 or newer. The supplied presets require CMake 3.25+ and Ninja. On Windows, use an x64 Visual Studio developer shell. CyNNL must remain a separate source directory: sh Copy git clone https://github.com/MrMybal/CyNNL.git git -C CyNNL checkout e88089a84128bd4e9cea745d92d8e41def14fdcd git clone https://github.com/MrMybal/CyNPG.git cd CyNPG Build # sh Copy cmake --preset cpu-release cmake --build --preset cpu-release ctest --preset cpu-release This produces cynpg_core , cynpg-tests-cpu and the CPU benchmark. No GPU runtime is required. For Vulkan: sh Copy cmake --preset vk-release cmake --build --preset vk-release ctest --preset vk-release The device must support Vulkan 1.3 and the features required by the selected CyNNL backend. CyNNL locates or downloads its shader compiler. Set CYNNL_SLANGC_PATH to an installed slangc when needed. A first Vulkan configuration may need network access for pinned dependencies. Embed with CMake # cmake Copy set ( CYNNL_DIR \"/path/to/CyNNL\" CACHE PATH \"\" ) set ( CYNPG_ENABLE_VULKAN OFF CACHE BOOL \"\" ) add_subdirectory ( external/CyNPG ) target_link_libraries ( renderer PRIVATE cynpg::core ) Enable Vulkan and link cynpg::vk for command recording. Tests and benchmarks default off when CyNPG is a subproject. The C++ runtime has no Node.js, Python, PyTorch or CUDA dependency. git clone https://github.com/MrMybal/CyNNL.git git -C CyNNL checkout e88089a84128bd4e9cea745d92d8e41def14fdcd git clone https://github.com/MrMybal/CyNPG.git cd CyNPG cmake --preset cpu-release cmake --build --preset cpu-release ctest --preset cpu-release cmake --preset vk-release cmake --build --preset vk-release ctest --preset vk-release set(CYNNL_DIR \"/path/to/CyNNL\" CACHE PATH \"\") set(CYNPG_ENABLE_VULKAN OFF CACHE BOOL \"\") add_subdirectory(external/CyNPG) target_link_libraries(renderer PRIVATE cynpg::core)",
+      "headings": [
+        {
+          "id": "dependencies",
+          "text": "Get the dependencies",
+          "level": 2
+        },
+        {
+          "id": "build",
+          "text": "Build",
+          "level": 2
+        },
+        {
+          "id": "embedding",
+          "text": "Embed with CMake",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "code-2-L1",
+        "code-2-L2",
+        "code-2-L3",
+        "code-3-L1",
+        "code-3-L2",
+        "code-3-L3",
+        "code-4-L1",
+        "code-4-L2",
+        "code-4-L3",
+        "code-4-L4"
+      ],
+      "searchSections": [
+        {
+          "anchor": "dependencies",
+          "start": 23,
+          "end": 395
+        },
+        {
+          "anchor": "build",
+          "start": 404,
+          "end": 976
+        },
+        {
+          "anchor": "embedding",
+          "start": 996,
+          "end": 1377
+        }
+      ],
+      "languages": [
+        "bash",
+        "cmake"
+      ],
+      "code": "git clone https://github.com/MrMybal/CyNNL.git\ngit -C CyNNL checkout e88089a84128bd4e9cea745d92d8e41def14fdcd\ngit clone https://github.com/MrMybal/CyNPG.git\ncd CyNPG\ncmake --preset cpu-release\ncmake --build --preset cpu-release\nctest --preset cpu-release\ncmake --preset vk-release\ncmake --build --preset vk-release\nctest --preset vk-release\nset(CYNNL_DIR \"/path/to/CyNNL\" CACHE PATH \"\")\nset(CYNPG_ENABLE_VULKAN OFF CACHE BOOL \"\")\nadd_subdirectory(external/CyNPG)\ntarget_link_libraries(renderer PRIVATE cynpg::core)",
+      "assets": [],
+      "links": [],
+      "kind": "guide"
+    },
+    {
+      "id": "sampling",
+      "title": "Sampling and PDFs",
+      "description": "Use normalized spherical lobes and the complete generating density.",
+      "section": "Manual",
+      "order": 6,
+      "parent": "overview",
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"lobes\">Spherical mixtures<a class=\"heading-anchor\" href=\"#/en/sampling/lobes\" aria-label=\"Link to Spherical mixtures\">#</a></h2><p>Each lobe stores a unit mean direction, concentration and nonnegative mixture weight. The network emits interleaved <code>[z,vx,vy,vz,s]</code> values. Softmax normalizes weights; guarded normalization produces directions; softplus/clamping produces concentrations up to 500.</p>\n<p>For a unit direction wi and kappa k:</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>text</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-text\"><span class=\"code-line\" id=\"L1\" data-line=\"1\">p(wi) = k / (2*pi*(1-exp(-2*k))) * exp(k*(dot(mu,wi)-1))</span></code></pre></div><p>The uniform branch is exactly <code>1/(4*pi)</code>. Its decoded raw threshold is shared by CPU and Slang to keep cutoff behavior consistent. Zero raw directions use +Z. Non-finite inferred mixtures use a uniform fallback. Sampling uses a stable inverse CDF and an orthonormal basis; the mixture PDF sums all lobes.</p>\n<h2 id=\"mis\">Defensive one-sample MIS<a class=\"heading-anchor\" href=\"#/en/sampling/mis\" aria-label=\"Link to Defensive one-sample MIS\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>text</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-text\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\">qMix(wi) = (1-alpha)*qBsdf(wi) + alpha*qGuide(wi)</span></code></pre></div><p>Select the guide with probability alpha, otherwise the BSDF, then evaluate the complete qMix at the returned direction. Divide rendering throughput by qMix. Never divide by just the selected lobe or selected strategy PDF.</p>\n<ul>\n<li>Keep alpha in [0.25,0.75].</li>\n<li>Keep the BSDF&#39;s analytic sample/PDF pair consistent.</li>\n<li>Do not reject, flip or resample a below-surface guide direction; its BSDF contribution is zero.</li>\n<li>Do not floor the estimator PDF or clamp rendering throughput.</li>\n<li>Handle delta BSDF events using their discrete mass outside this continuous-density API.</li>\n<li>Freeze a batch&#39;s proposal while generating observations; train afterwards.</li>\n</ul>\n<p>Under that contract, expectation is preserved for any valid guide, including an untrained one. Guiding changes variance, not the target integral.</p>\n<h2 id=\"api\">CPU math entry points<a class=\"heading-anchor\" href=\"#/en/sampling/api\" aria-label=\"Link to CPU math entry points\">#</a></h2><p>Include <code>&lt;cynpg/core/math.hpp&gt;</code>. Public functions include <code>decodeVmf</code>, <code>vmfPdf</code>, <code>sampleVmf</code>, <code>cynpgSampleVmfMixture</code>, <code>cynpgEvalVmfMixturePdf</code>, <code>cynpgSampleGuidedMis</code> and <code>computeKlGradient</code>. They expect unit directions and valid decoded mixtures. Session APIs validate their higher-level input records.</p>\n",
+      "text": "Spherical mixtures # Each lobe stores a unit mean direction, concentration and nonnegative mixture weight. The network emits interleaved [z,vx,vy,vz,s] values. Softmax normalizes weights; guarded normalization produces directions; softplus/clamping produces concentrations up to 500. For a unit direction wi and kappa k: text Copy p(wi) = k / (2*pi*(1-exp(-2*k))) * exp(k*(dot(mu,wi)-1)) The uniform branch is exactly 1/(4*pi) . Its decoded raw threshold is shared by CPU and Slang to keep cutoff behavior consistent. Zero raw directions use +Z. Non-finite inferred mixtures use a uniform fallback. Sampling uses a stable inverse CDF and an orthonormal basis; the mixture PDF sums all lobes. Defensive one-sample MIS # text Copy qMix(wi) = (1-alpha)*qBsdf(wi) + alpha*qGuide(wi) Select the guide with probability alpha, otherwise the BSDF, then evaluate the complete qMix at the returned direction. Divide rendering throughput by qMix. Never divide by just the selected lobe or selected strategy PDF. Keep alpha in [0.25,0.75]. Keep the BSDF's analytic sample/PDF pair consistent. Do not reject, flip or resample a below-surface guide direction; its BSDF contribution is zero. Do not floor the estimator PDF or clamp rendering throughput. Handle delta BSDF events using their discrete mass outside this continuous-density API. Freeze a batch's proposal while generating observations; train afterwards. Under that contract, expectation is preserved for any valid guide, including an untrained one. Guiding changes variance, not the target integral. CPU math entry points # Include <cynpg/core/math.hpp> . Public functions include decodeVmf , vmfPdf , sampleVmf , cynpgSampleVmfMixture , cynpgEvalVmfMixturePdf , cynpgSampleGuidedMis and computeKlGradient . They expect unit directions and valid decoded mixtures. Session APIs validate their higher-level input records. p(wi) = k / (2*pi*(1-exp(-2*k))) * exp(k*(dot(mu,wi)-1)) qMix(wi) = (1-alpha)*qBsdf(wi) + alpha*qGuide(wi)",
+      "headings": [
+        {
+          "id": "lobes",
+          "text": "Spherical mixtures",
+          "level": 2
+        },
+        {
+          "id": "mis",
+          "text": "Defensive one-sample MIS",
+          "level": 2
+        },
+        {
+          "id": "api",
+          "text": "CPU math entry points",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "code-2-L1"
+      ],
+      "searchSections": [
+        {
+          "anchor": "lobes",
+          "start": 21,
+          "end": 691
+        },
+        {
+          "anchor": "mis",
+          "start": 719,
+          "end": 1547
+        },
+        {
+          "anchor": "api",
+          "start": 1572,
+          "end": 1867
+        }
+      ],
+      "languages": [
+        "text"
+      ],
+      "code": "p(wi) = k / (2*pi*(1-exp(-2*k))) * exp(k*(dot(mu,wi)-1))\nqMix(wi) = (1-alpha)*qBsdf(wi) + alpha*qGuide(wi)",
+      "assets": [],
+      "links": [],
+      "kind": "guide"
+    },
+    {
+      "id": "shaders",
+      "title": "Inline Slang",
+      "description": "Bind the live EMA buffers and sample inside a shader.",
+      "section": "Manual",
+      "order": 5,
+      "parent": "vulkan",
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"inline\">Import and bind<a class=\"heading-anchor\" href=\"#/en/shaders/inline\" aria-label=\"Link to Import and bind\">#</a></h2><p>Pass CyNPG&#39;s <code>shaders/public</code> and CyNNL&#39;s public shader directory as <code>slangc -I</code> paths.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>hlsl</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-hlsl\"><span class=\"code-line\" id=\"L1\" data-line=\"1\">import cynpg<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L2\" data-line=\"2\">import cynnl<span class=\"token punctuation\">;</span></span></code></pre></div><p><code>VkNpgSession::inlineBuffers(true)</code> returns five live BufferSlices: encoding slices, grid levels, FP16 encoding table, layer descriptors and FP16 MLP weights. Bind them directly as the corresponding StructuredBuffer/ByteAddressBuffer resources. The returned metadata provides inputDim, encodedDim, sliceCount, numLayers and lobeCount. No weight copy is required.</p>\n<p>Build an input float array of <code>CYNNL_MAX_HIDDEN</code> elements. Fill the normalized/clamped scene position at indices 0–2. For six-input presets, fill the unit normal at 3–5. Then call:</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>hlsl</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-hlsl\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\"><span class=\"token comment\">// Resource bindings and metadata are supplied by the host.</span></span><span class=\"code-line\" id=\"code-2-L2\" data-line=\"2\">CynpgMixture guide <span class=\"token operator\">=</span> <span class=\"token function\">cynpgQueryInlineFp16</span><span class=\"token punctuation\">(</span></span><span class=\"code-line\" id=\"code-2-L3\" data-line=\"3\">    inputVector<span class=\"token punctuation\">,</span> sliceCount<span class=\"token punctuation\">,</span> encodedDim<span class=\"token punctuation\">,</span> numLayers<span class=\"token punctuation\">,</span> lobeCount<span class=\"token punctuation\">,</span> kappaMax<span class=\"token punctuation\">,</span></span><span class=\"code-line\" id=\"code-2-L4\" data-line=\"4\">    slices<span class=\"token punctuation\">,</span> levels<span class=\"token punctuation\">,</span> encodingHalf<span class=\"token punctuation\">,</span> layers<span class=\"token punctuation\">,</span> weightsHalf<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"code-2-L5\" data-line=\"5\">CynpgCosineBsdf bsdf<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"code-2-L6\" data-line=\"6\">bsdf<span class=\"token punctuation\">.</span>normal <span class=\"token operator\">=</span> normal<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"code-2-L7\" data-line=\"7\">CynpgDirectionSample <span class=\"token keyword\">sample</span> <span class=\"token operator\">=</span></span><span class=\"code-line\" id=\"code-2-L8\" data-line=\"8\">    <span class=\"token function\">cynpgSampleGuidedMis</span><span class=\"token punctuation\">(</span>guide<span class=\"token punctuation\">,</span> bsdf<span class=\"token punctuation\">,</span> alpha<span class=\"token punctuation\">,</span> rng<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span></code></pre></div><p>This snippet is the shading operation; the host declares the resource bindings and initializes its input array and uint RNG state.</p>\n<h2 id=\"sampling\">Public sampling functions<a class=\"heading-anchor\" href=\"#/en/shaders/sampling\" aria-label=\"Link to Public sampling functions\">#</a></h2><p>Use <code>cynpgSampleVmfMixture</code> to sample a guide, <code>cynpgEvalVmfMixturePdf</code> to evaluate its full density, or <code>cynpgSampleGuidedMis&lt;T : ICynpgBsdf&gt;</code> for a continuous analytic BSDF. Implement <code>sample(inout uint rng)</code> and <code>pdf(float3 direction)</code> for a custom BSDF.</p>\n<p>Keep the EMA buffers frozen while shaders use them. Training and destruction must wait for those reads.</p>\n<h2 id=\"backends\">Backend selection<a class=\"heading-anchor\" href=\"#/en/shaders/backends\" aria-label=\"Link to Backend selection\">#</a></h2><p>Inline evaluation is the universal FP16 reference. Batched inference delegates backend selection to CyNNL and always enables fused encoding+MLP. Inspect the active backend.</p>\n<p>CyNNL v0.2 limits its public CoopVec implementation to 16 outputs. CyNPG needs 32/48 padded outputs; requested CoopVec therefore falls back to CoopMat or FP16. Inline evaluation at every bounce also has substantial register/stack cost. Use batched wavefront queries when that cost exceeds the frame budget.</p>\n",
+      "text": "Import and bind # Pass CyNPG's shaders/public and CyNNL's public shader directory as slangc -I paths. hlsl Copy import cynpg ; import cynnl ; VkNpgSession::inlineBuffers(true) returns five live BufferSlices: encoding slices, grid levels, FP16 encoding table, layer descriptors and FP16 MLP weights. Bind them directly as the corresponding StructuredBuffer/ByteAddressBuffer resources. The returned metadata provides inputDim, encodedDim, sliceCount, numLayers and lobeCount. No weight copy is required. Build an input float array of CYNNL_MAX_HIDDEN elements. Fill the normalized/clamped scene position at indices 0–2. For six-input presets, fill the unit normal at 3–5. Then call: hlsl Copy // Resource bindings and metadata are supplied by the host. CynpgMixture guide = cynpgQueryInlineFp16 ( inputVector , sliceCount , encodedDim , numLayers , lobeCount , kappaMax , slices , levels , encodingHalf , layers , weightsHalf ) ; CynpgCosineBsdf bsdf ; bsdf . normal = normal ; CynpgDirectionSample sample = cynpgSampleGuidedMis ( guide , bsdf , alpha , rng ) ; This snippet is the shading operation; the host declares the resource bindings and initializes its input array and uint RNG state. Public sampling functions # Use cynpgSampleVmfMixture to sample a guide, cynpgEvalVmfMixturePdf to evaluate its full density, or cynpgSampleGuidedMis<T : ICynpgBsdf> for a continuous analytic BSDF. Implement sample(inout uint rng) and pdf(float3 direction) for a custom BSDF. Keep the EMA buffers frozen while shaders use them. Training and destruction must wait for those reads. Backend selection # Inline evaluation is the universal FP16 reference. Batched inference delegates backend selection to CyNNL and always enables fused encoding+MLP. Inspect the active backend. CyNNL v0.2 limits its public CoopVec implementation to 16 outputs. CyNPG needs 32/48 padded outputs; requested CoopVec therefore falls back to CoopMat or FP16. Inline evaluation at every bounce also has substantial register/stack cost. Use batched wavefront queries when that cost exceeds the frame budget. import cynpg; import cynnl; // Resource bindings and metadata are supplied by the host. CynpgMixture guide = cynpgQueryInlineFp16( inputVector, sliceCount, encodedDim, numLayers, lobeCount, kappaMax, slices, levels, encodingHalf, layers, weightsHalf); CynpgCosineBsdf bsdf; bsdf.normal = normal; CynpgDirectionSample sample = cynpgSampleGuidedMis(guide, bsdf, alpha, rng);",
+      "headings": [
+        {
+          "id": "inline",
+          "text": "Import and bind",
+          "level": 2
+        },
+        {
+          "id": "sampling",
+          "text": "Public sampling functions",
+          "level": 2
+        },
+        {
+          "id": "backends",
+          "text": "Backend selection",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "code-2-L1",
+        "code-2-L2",
+        "code-2-L3",
+        "code-2-L4",
+        "code-2-L5",
+        "code-2-L6",
+        "code-2-L7",
+        "code-2-L8"
+      ],
+      "searchSections": [
+        {
+          "anchor": "inline",
+          "start": 18,
+          "end": 1191
+        },
+        {
+          "anchor": "sampling",
+          "start": 1220,
+          "end": 1571
+        },
+        {
+          "anchor": "backends",
+          "start": 1592,
+          "end": 2071
+        }
+      ],
+      "languages": [
+        "hlsl"
+      ],
+      "code": "import cynpg;\nimport cynnl;\n// Resource bindings and metadata are supplied by the host.\nCynpgMixture guide = cynpgQueryInlineFp16(\n    inputVector, sliceCount, encodedDim, numLayers, lobeCount, kappaMax,\n    slices, levels, encodingHalf, layers, weightsHalf);\nCynpgCosineBsdf bsdf;\nbsdf.normal = normal;\nCynpgDirectionSample sample =\n    cynpgSampleGuidedMis(guide, bsdf, alpha, rng);",
+      "assets": [],
+      "links": [],
+      "kind": "guide"
+    },
+    {
+      "id": "training",
+      "title": "Online training",
+      "description": "Collect ray observations and update through CyNNL Adam and EMA.",
+      "section": "Manual",
+      "order": 7,
+      "parent": "sampling",
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"collect\">Collect observations<a class=\"heading-anchor\" href=\"#/en/training/collect\" aria-label=\"Link to Collect observations\">#</a></h2><p>Store one <code>TrainingSample</code> for a traced indirect direction:</p>\n<table>\n<thead>\n<tr>\n<th>Field</th>\n<th>Meaning</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>query</td>\n<td>World position, unit normal and reserved roughness</td>\n</tr>\n<tr>\n<td>direction</td>\n<td>Unit traced direction</td>\n</tr>\n<tr>\n<td>generatingPdf</td>\n<td>Actual full PDF that generated that direction</td>\n</tr>\n<tr>\n<td>incidentRadiance</td>\n<td>Returned incident linear RGB radiance</td>\n</tr>\n<tr>\n<td>reserved</td>\n<td>Zero</td>\n</tr>\n</tbody></table>\n<p>Do not substitute a BSDF PDF for a sample generated by the mixture. Keep the recorded density from the sampling event. Once the frame&#39;s observations are complete, pass the batch to <code>CpuNpgSession::trainStep</code> or record the <a href=\"#/en/vulkan/record\">Vulkan training pass</a>.</p>\n<p>Samples may use incident radiance supplied by a radiance cache such as CyNRC. Training from approximate data changes the proposal. Terminating rendered paths in an approximate cache is a separate host-estimator bias decision.</p>\n<h2 id=\"objective\">Weighted KL and pseudo-targets<a class=\"heading-anchor\" href=\"#/en/training/objective\" aria-label=\"Link to Weighted KL and pseudo-targets\">#</a></h2><p>The observation weight is clipped luminance divided by its generating PDF. The loss is <code>-w*log(qGuide+epsilon)</code>. Responsibilities and analytic gradients use stable log-sum-exp. Direction normalization, concentration transforms and their guards are differentiated consistently.</p>\n<p>CyNNL&#39;s L2 derivative is <code>2*(prediction-target)/(N*D)</code>, where D includes padded outputs. Consequently CyNPG writes:</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>text</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-text\"><span class=\"code-line\" id=\"L1\" data-line=\"1\">target = prediction - (D/2)*clippedKlGradient</span></code></pre></div><p>The resulting network gradient is the batch-mean KL gradient. Padding targets equal their predictions. CPU targets use FP32 master-weight predictions; GPU targets reuse CyNNL&#39;s own training-forward shaders, including CoopMat activation rounding.</p>\n<h2 id=\"update\">Update and inspect<a class=\"heading-anchor\" href=\"#/en/training/update\" aria-label=\"Link to Update and inspect\">#</a></h2><p>Adam and EMA belong to CyNNL; CyNPG does not implement a second optimizer or neural network. <code>TrainStats</code> provides pre-update mean KL, mean weight and pseudo-L2. The pseudo-L2 is an adapter quantity, not the directional objective itself.</p>\n<p>Keep training and inference capacities separate. Clip learning weights/gradients only, never the rendering estimator. Repeatedly querying with EMA is appropriate for rendering; training uses master predictions to construct its targets.</p>\n",
+      "text": "Collect observations # Store one TrainingSample for a traced indirect direction: Field Meaning query World position, unit normal and reserved roughness direction Unit traced direction generatingPdf Actual full PDF that generated that direction incidentRadiance Returned incident linear RGB radiance reserved Zero Do not substitute a BSDF PDF for a sample generated by the mixture. Keep the recorded density from the sampling event. Once the frame's observations are complete, pass the batch to CpuNpgSession::trainStep or record the Vulkan training pass . Samples may use incident radiance supplied by a radiance cache such as CyNRC. Training from approximate data changes the proposal. Terminating rendered paths in an approximate cache is a separate host-estimator bias decision. Weighted KL and pseudo-targets # The observation weight is clipped luminance divided by its generating PDF. The loss is -w*log(qGuide+epsilon) . Responsibilities and analytic gradients use stable log-sum-exp. Direction normalization, concentration transforms and their guards are differentiated consistently. CyNNL's L2 derivative is 2*(prediction-target)/(N*D) , where D includes padded outputs. Consequently CyNPG writes: text Copy target = prediction - (D/2)*clippedKlGradient The resulting network gradient is the batch-mean KL gradient. Padding targets equal their predictions. CPU targets use FP32 master-weight predictions; GPU targets reuse CyNNL's own training-forward shaders, including CoopMat activation rounding. Update and inspect # Adam and EMA belong to CyNNL; CyNPG does not implement a second optimizer or neural network. TrainStats provides pre-update mean KL, mean weight and pseudo-L2. The pseudo-L2 is an adapter quantity, not the directional objective itself. Keep training and inference capacities separate. Clip learning weights/gradients only, never the rendering estimator. Repeatedly querying with EMA is appropriate for rendering; training uses master predictions to construct its targets. target = prediction - (D/2)*clippedKlGradient",
+      "headings": [
+        {
+          "id": "collect",
+          "text": "Collect observations",
+          "level": 2
+        },
+        {
+          "id": "objective",
+          "text": "Weighted KL and pseudo-targets",
+          "level": 2
+        },
+        {
+          "id": "update",
+          "text": "Update and inspect",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1"
+      ],
+      "searchSections": [
+        {
+          "anchor": "collect",
+          "start": 23,
+          "end": 781
+        },
+        {
+          "anchor": "objective",
+          "start": 815,
+          "end": 1507
+        },
+        {
+          "anchor": "update",
+          "start": 1529,
+          "end": 2000
+        }
+      ],
+      "languages": [
+        "text"
+      ],
+      "code": "target = prediction - (D/2)*clippedKlGradient",
+      "assets": [],
+      "links": [
+        "#/en/vulkan/record"
+      ],
+      "kind": "guide"
+    },
+    {
+      "id": "vulkan",
+      "title": "Vulkan recording",
+      "description": "Record guiding in an externally owned device and command buffer.",
+      "section": "Manual",
+      "order": 4,
+      "parent": "overview",
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"ownership\">Own the device in the host<a class=\"heading-anchor\" href=\"#/en/vulkan/ownership\" aria-label=\"Link to Own the device in the host\">#</a></h2><p>Include <code>&lt;cynpg/vk/session.hpp&gt;</code> and link <code>cynpg::vk</code>. Inject a CyNNL <code>VkContext</code> wrapping the host&#39;s Vulkan 1.3 device. The host enables synchronization2 and the shader/16-bit storage features needed by the selected backend, plus cooperative-matrix/subgroup features when applicable.</p>\n<p><code>VkNpgSession</code> never creates or destroys that device. Keep the context alive until the session and every inline use have completed. Serialize one session&#39;s recording/execution because it reuses scratch.</p>\n<h2 id=\"record\">Bootstrap and record<a class=\"heading-anchor\" href=\"#/en/vulkan/record\" aria-label=\"Link to Bootstrap and record\">#</a></h2><p><code>create(ctx, info)</code> returns a Result. <code>initialize(queue, commandPool)</code> performs an explicit synchronous weight upload using host-provided handles. Check every Status.</p>\n<p>The recording sequence is:</p>\n<ol>\n<li>Make host/transfer writes visible to compute.</li>\n<li>Call <code>recordQueryGuide(cmd, queries, lobes, count)</code>, or <code>recordQueryGuideIndirect(cmd, queries, lobes, counter, maxCount)</code>.</li>\n<li>Trace rays using the returned lobes and their full mixture PDF.</li>\n<li>Call <code>recordTrainStep(cmd, samples, count)</code>, or its GPU-counter overload.</li>\n<li>Submit and fence in the host.</li>\n<li>Call <code>resetRecordingResources()</code> after the fence.</li>\n</ol>\n<p>A GPU count slice contains one uint32; the count is capped to the declared maximum. Slice offsets obey storage-buffer alignment. Input/output allocations cover the maximum count. An indirect maxCount of zero selects the configured capacity.</p>\n<h2 id=\"synchronization\">Synchronization and limits<a class=\"heading-anchor\" href=\"#/en/vulkan/synchronization\" aria-label=\"Link to Synchronization and limits\">#</a></h2><p>The session records compute dependencies with <code>vkCmdPipelineBarrier2</code>. Cross-queue ownership, semaphores, host writes and non-compute consumers remain the host&#39;s responsibility. Limit recording to 64 query/training operations before a completed fence and resource reset. Never reset descriptors while their commands are pending.</p>\n<p><code>network()</code> exposes read-only backend/capacity inspection. <code>inlineBuffers()</code> exposes live EMA slices. <code>downloadToCpu(queue,pool,cpuNetwork)</code> is an explicit synchronous transfer helper.</p>\n<p>An indirect empty training batch still advances CyNNL Adam/EMA with zero new gradients and decaying momentum. Skip known-empty batches in the host when possible. A direct zero-count CyNPG call records no work.</p>\n",
+      "text": "Own the device in the host # Include <cynpg/vk/session.hpp> and link cynpg::vk . Inject a CyNNL VkContext wrapping the host's Vulkan 1.3 device. The host enables synchronization2 and the shader/16-bit storage features needed by the selected backend, plus cooperative-matrix/subgroup features when applicable. VkNpgSession never creates or destroys that device. Keep the context alive until the session and every inline use have completed. Serialize one session's recording/execution because it reuses scratch. Bootstrap and record # create(ctx, info) returns a Result. initialize(queue, commandPool) performs an explicit synchronous weight upload using host-provided handles. Check every Status. The recording sequence is: Make host/transfer writes visible to compute. Call recordQueryGuide(cmd, queries, lobes, count) , or recordQueryGuideIndirect(cmd, queries, lobes, counter, maxCount) . Trace rays using the returned lobes and their full mixture PDF. Call recordTrainStep(cmd, samples, count) , or its GPU-counter overload. Submit and fence in the host. Call resetRecordingResources() after the fence. A GPU count slice contains one uint32; the count is capped to the declared maximum. Slice offsets obey storage-buffer alignment. Input/output allocations cover the maximum count. An indirect maxCount of zero selects the configured capacity. Synchronization and limits # The session records compute dependencies with vkCmdPipelineBarrier2 . Cross-queue ownership, semaphores, host writes and non-compute consumers remain the host's responsibility. Limit recording to 64 query/training operations before a completed fence and resource reset. Never reset descriptors while their commands are pending. network() exposes read-only backend/capacity inspection. inlineBuffers() exposes live EMA slices. downloadToCpu(queue,pool,cpuNetwork) is an explicit synchronous transfer helper. An indirect empty training batch still advances CyNNL Adam/EMA with zero new gradients and decaying momentum. Skip known-empty batches in the host when possible. A direct zero-count CyNPG call records no work.",
+      "headings": [
+        {
+          "id": "ownership",
+          "text": "Own the device in the host",
+          "level": 2
+        },
+        {
+          "id": "record",
+          "text": "Bootstrap and record",
+          "level": 2
+        },
+        {
+          "id": "synchronization",
+          "text": "Synchronization and limits",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "searchSections": [
+        {
+          "anchor": "ownership",
+          "start": 29,
+          "end": 509
+        },
+        {
+          "anchor": "record",
+          "start": 533,
+          "end": 1346
+        },
+        {
+          "anchor": "synchronization",
+          "start": 1376,
+          "end": 2092
+        }
+      ],
+      "languages": [],
+      "code": "",
+      "assets": [],
+      "links": [],
+      "kind": "guide"
+    },
+    {
+      "id": "benchmarks",
+      "title": "Scène de porte et benchmark",
+      "description": "Lancer la scène indirecte et interpréter les images et temps GPU.",
+      "section": "Manuel",
+      "order": 8,
+      "parent": "overview",
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"run\">Lancer la scène<a class=\"heading-anchor\" href=\"#/fr/benchmarks/run\" aria-label=\"Lien vers Lancer la scène\">#</a></h2><p><code>cynpg-bench</code> trace deux pièces analytiques séparées par une ouverture étroite. Une source unilatérale éclaire l’intérieur de la pièce lumineuse ; la lumière parvient à la pièce sombre après réflexion. La caméra observe les surfaces réceptrices. L’ouverture se déplace après la frame 30.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"L1\" data-line=\"1\">cynpg-bench <span class=\"token parameter variable\">--size</span> <span class=\"token number\">64</span> --gt-spp <span class=\"token number\">1024</span> <span class=\"token parameter variable\">--frames</span> <span class=\"token number\">45</span> --dump-images output/cpu</span><span class=\"code-line\" id=\"L2\" data-line=\"2\">cynpg-bench <span class=\"token parameter variable\">--vulkan</span> <span class=\"token parameter variable\">--size</span> <span class=\"token number\">256</span> --gt-spp <span class=\"token number\">1024</span> <span class=\"token parameter variable\">--frames</span> <span class=\"token number\">45</span> <span class=\"token parameter variable\">--alpha</span> .75 --train-batch <span class=\"token number\">32768</span> --train-steps <span class=\"token number\">2</span> --dump-images output/gpu</span></code></pre></div><p>La seconde commande utilise Balanced et un entraînement renforcé. Définissez <code>CYNPG_VK_DEVICE=NVIDIA</code> ou <code>AMD</code> pour choisir le périphérique par son nom. Par défaut, le guidage de la première surface utilise des lots. <code>--all-bounces</code> ajoute le FP16 inline courant aux rebonds suivants, avec un coût important par rayon. <code>--analytic-light</code> sélectionne une source ponctuelle à NEE déterministe.</p>\n<h2 id=\"images\">Images produites<a class=\"heading-anchor\" href=\"#/fr/benchmarks/images\" aria-label=\"Lien vers Images produites\">#</a></h2><p>Les exports comprennent <code>gt.ppm</code>, <code>bsdf_4spp.ppm</code>, <code>guided_4spp_f30.ppm</code>, <code>guided_dynamic_f45.ppm</code> et <code>lobe_direction_viz.ppm</code>. Vulkan écrit aussi une référence dynamique, des métriques par frame et la configuration exacte. L’erreur est calculée en RGB linéaire avant le tonemapping d’affichage.</p>\n<figure data-cydoc-module=\"gallery\" data-cydoc-id=\"door-images\" data-config=\"{&quot;id&quot;:&quot;door-images&quot;,&quot;controls&quot;:&quot;minimal&quot;,&quot;items&quot;:[{&quot;type&quot;:&quot;image&quot;,&quot;src&quot;:&quot;assets/screenshots/reference.png&quot;,&quot;alt&quot;:&quot;Référence indépendante à 1024 échantillons par pixel&quot;,&quot;id&quot;:&quot;media-1&quot;},{&quot;type&quot;:&quot;image&quot;,&quot;src&quot;:&quot;assets/screenshots/bsdf.png&quot;,&quot;alt&quot;:&quot;Échantillonnage BSDF à quatre échantillons par pixel&quot;,&quot;id&quot;:&quot;media-2&quot;},{&quot;type&quot;:&quot;image&quot;,&quot;src&quot;:&quot;assets/screenshots/guided.png&quot;,&quot;alt&quot;:&quot;CyNPG à quatre échantillons par pixel après entraînement online&quot;,&quot;id&quot;:&quot;media-3&quot;}]}\"><p>Gallery · 3</p></figure><h2 id=\"timings\">Charge chronométrée<a class=\"heading-anchor\" href=\"#/fr/benchmarks/timings\" aria-label=\"Lien vers Charge chronométrée\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\">cynpg-bench <span class=\"token parameter variable\">--vulkan</span> <span class=\"token parameter variable\">--throughput</span> --train-batch <span class=\"token number\">16384</span> --train-steps <span class=\"token number\">1</span> --dump-images output/timing</span><span class=\"code-line\" id=\"code-2-L2\" data-line=\"2\">cynpg-bench <span class=\"token parameter variable\">--vulkan</span> <span class=\"token parameter variable\">--throughput</span> --sample-count <span class=\"token number\">65536</span></span></code></pre></div><p>La charge complète couvre Lite/Balanced/Ultra en 1080p et 1440p. Elle donne la médiane de sept mesures de timestamps GPU après préchauffage. Les colonnes distinguent backend demandé et actif ; CoopVec se replie actuellement sur CoopMat ou FP16. Le budget de frame dépend du matériel et de la taille des allocations ; les fortes charges d’un GPU intégré peuvent dépasser le temps réel.</p>\n",
+      "text": "Lancer la scène # cynpg-bench trace deux pièces analytiques séparées par une ouverture étroite. Une source unilatérale éclaire l’intérieur de la pièce lumineuse ; la lumière parvient à la pièce sombre après réflexion. La caméra observe les surfaces réceptrices. L’ouverture se déplace après la frame 30. sh Copier cynpg-bench --size 64 --gt-spp 1024 --frames 45 --dump-images output/cpu cynpg-bench --vulkan --size 256 --gt-spp 1024 --frames 45 --alpha .75 --train-batch 32768 --train-steps 2 --dump-images output/gpu La seconde commande utilise Balanced et un entraînement renforcé. Définissez CYNPG_VK_DEVICE=NVIDIA ou AMD pour choisir le périphérique par son nom. Par défaut, le guidage de la première surface utilise des lots. --all-bounces ajoute le FP16 inline courant aux rebonds suivants, avec un coût important par rayon. --analytic-light sélectionne une source ponctuelle à NEE déterministe. Images produites # Les exports comprennent gt.ppm , bsdf_4spp.ppm , guided_4spp_f30.ppm , guided_dynamic_f45.ppm et lobe_direction_viz.ppm . Vulkan écrit aussi une référence dynamique, des métriques par frame et la configuration exacte. L’erreur est calculée en RGB linéaire avant le tonemapping d’affichage. Gallery · 3 Charge chronométrée # sh Copier cynpg-bench --vulkan --throughput --train-batch 16384 --train-steps 1 --dump-images output/timing cynpg-bench --vulkan --throughput --sample-count 65536 La charge complète couvre Lite/Balanced/Ultra en 1080p et 1440p. Elle donne la médiane de sept mesures de timestamps GPU après préchauffage. Les colonnes distinguent backend demandé et actif ; CoopVec se replie actuellement sur CoopMat ou FP16. Le budget de frame dépend du matériel et de la taille des allocations ; les fortes charges d’un GPU intégré peuvent dépasser le temps réel. cynpg-bench --size 64 --gt-spp 1024 --frames 45 --dump-images output/cpu cynpg-bench --vulkan --size 256 --gt-spp 1024 --frames 45 --alpha .75 --train-batch 32768 --train-steps 2 --dump-images output/gpu cynpg-bench --vulkan --throughput --train-batch 16384 --train-steps 1 --dump-images output/timing cynpg-bench --vulkan --throughput --sample-count 65536",
+      "headings": [
+        {
+          "id": "run",
+          "text": "Lancer la scène",
+          "level": 2
+        },
+        {
+          "id": "images",
+          "text": "Images produites",
+          "level": 2
+        },
+        {
+          "id": "timings",
+          "text": "Charge chronométrée",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "code-2-L1",
+        "code-2-L2"
+      ],
+      "searchSections": [
+        {
+          "anchor": "run",
+          "start": 18,
+          "end": 901
+        },
+        {
+          "anchor": "images",
+          "start": 921,
+          "end": 1222
+        },
+        {
+          "anchor": "timings",
+          "start": 1245,
+          "end": 1792
+        }
+      ],
+      "languages": [
+        "bash"
+      ],
+      "code": "cynpg-bench --size 64 --gt-spp 1024 --frames 45 --dump-images output/cpu\ncynpg-bench --vulkan --size 256 --gt-spp 1024 --frames 45 --alpha .75 --train-batch 32768 --train-steps 2 --dump-images output/gpu\ncynpg-bench --vulkan --throughput --train-batch 16384 --train-steps 1 --dump-images output/timing\ncynpg-bench --vulkan --throughput --sample-count 65536",
+      "assets": [
+        "assets/screenshots/reference.png",
+        "assets/screenshots/bsdf.png",
+        "assets/screenshots/guided.png"
+      ],
+      "links": [],
+      "kind": "guide",
+      "revision": "4f7bdb6ee411"
+    },
+    {
+      "id": "configuration",
+      "title": "Configurer le guidage",
+      "description": "Choisir le réseau, les capacités et les paramètres de l’estimateur.",
+      "section": "Manuel",
+      "order": 2,
+      "parent": "overview",
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"presets\">Presets<a class=\"heading-anchor\" href=\"#/fr/configuration/presets\" aria-label=\"Lien vers Presets\">#</a></h2><table>\n<thead>\n<tr>\n<th>Preset</th>\n<th>Encodage</th>\n<th>MLP caché</th>\n<th>Lobes</th>\n<th>Sorties brutes / paddées</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>Lite</td>\n<td>HashGrid 6×2, 2^13 ; TriangleWave en option</td>\n<td>2×32</td>\n<td>4</td>\n<td>20 / 32</td>\n</tr>\n<tr>\n<td>Balanced</td>\n<td>HashGrid 8×2, 2^14 + SH2</td>\n<td>2×64</td>\n<td>4</td>\n<td>20 / 32</td>\n</tr>\n<tr>\n<td>Ultra</td>\n<td>HashGrid 10×2, 2^15 + SH2</td>\n<td>3×64</td>\n<td>8</td>\n<td>40 / 48</td>\n</tr>\n</tbody></table>\n<p>CyNNL aligne la sortie du CompositeEncoding sur 16. La dernière activation MLP est None. Tous les presets guident la radiance ; la rugosité reste une métadonnée réservée et n’est pas encodée. <code>liteTriangleWave=true</code> sélectionne l’encodage analytique alternatif de Lite.</p>\n<h2 id=\"bounds\">Bornes et échantillons<a class=\"heading-anchor\" href=\"#/fr/configuration/bounds\" aria-label=\"Lien vers Bornes et échantillons\">#</a></h2><p>Définissez <code>NpgConfig::bounds</code> avec des bornes monde finies et non dégénérées. Les requêtes contiennent position monde, normale et rugosité. Les positions sont normalisées puis bornées dans [0,1] ; Balanced/Ultra normalisent aussi la normale avant SH2. Conservez les mêmes bornes pour l’entraînement et l’inférence.</p>\n<h2 id=\"capacity\">Capacités<a class=\"heading-anchor\" href=\"#/fr/configuration/capacity\" aria-label=\"Lien vers Capacités\">#</a></h2><p><code>maxInferBatchSize</code> vaut 1 048 576 par défaut et <code>maxTrainBatchSize</code> vaut 16 384. Les deux doivent être positives et l’entraînement ne peut dépasser l’inférence. Une allocation d’entrée GPU doit couvrir le maximum déclaré, même avec compteur indirect.</p>\n<p>Une requête occupe 32 octets et un échantillon d’entraînement 64. La sortie GPU est un tableau plat de <code>count*lobeCount</code> lobes de 32 octets, ordonné par échantillon. Elle diffère de la structure CPU <code>VmfMixture</code>. Vérifiez limites de stockage/dispatch et mémoire disponible en choisissant les capacités.</p>\n<h2 id=\"controls\">Réglages d’apprentissage<a class=\"heading-anchor\" href=\"#/fr/configuration/controls\" aria-label=\"Lien vers Réglages d’apprentissage\">#</a></h2><p>Valeurs par défaut : <code>alpha=.5</code>, <code>kappaMax=500</code>, <code>gradientClip=100</code>, <code>maxTrainingWeight=100</code>, <code>learningRate=.01</code>, <code>emaDecay=.9</code>, <code>initialKappa=16</code>, <code>seed=42</code>.</p>\n<p>Alpha reste dans [0.25,0.75]. Les clamps d’entraînement modifient la proposition apprise ; ils ne doivent jamais borner le throughput de rendu. Lisez le <a href=\"#/fr/sampling/mis\">contrat d’échantillonnage</a> avant de changer l’estimateur.</p>\n",
+      "text": "Presets # Preset Encodage MLP caché Lobes Sorties brutes / paddées Lite HashGrid 6×2, 2^13 ; TriangleWave en option 2×32 4 20 / 32 Balanced HashGrid 8×2, 2^14 + SH2 2×64 4 20 / 32 Ultra HashGrid 10×2, 2^15 + SH2 3×64 8 40 / 48 CyNNL aligne la sortie du CompositeEncoding sur 16. La dernière activation MLP est None. Tous les presets guident la radiance ; la rugosité reste une métadonnée réservée et n’est pas encodée. liteTriangleWave=true sélectionne l’encodage analytique alternatif de Lite. Bornes et échantillons # Définissez NpgConfig::bounds avec des bornes monde finies et non dégénérées. Les requêtes contiennent position monde, normale et rugosité. Les positions sont normalisées puis bornées dans [0,1] ; Balanced/Ultra normalisent aussi la normale avant SH2. Conservez les mêmes bornes pour l’entraînement et l’inférence. Capacités # maxInferBatchSize vaut 1 048 576 par défaut et maxTrainBatchSize vaut 16 384. Les deux doivent être positives et l’entraînement ne peut dépasser l’inférence. Une allocation d’entrée GPU doit couvrir le maximum déclaré, même avec compteur indirect. Une requête occupe 32 octets et un échantillon d’entraînement 64. La sortie GPU est un tableau plat de count*lobeCount lobes de 32 octets, ordonné par échantillon. Elle diffère de la structure CPU VmfMixture . Vérifiez limites de stockage/dispatch et mémoire disponible en choisissant les capacités. Réglages d’apprentissage # Valeurs par défaut : alpha=.5 , kappaMax=500 , gradientClip=100 , maxTrainingWeight=100 , learningRate=.01 , emaDecay=.9 , initialKappa=16 , seed=42 . Alpha reste dans [0.25,0.75]. Les clamps d’entraînement modifient la proposition apprise ; ils ne doivent jamais borner le throughput de rendu. Lisez le contrat d’échantillonnage avant de changer l’estimateur.",
+      "headings": [
+        {
+          "id": "presets",
+          "text": "Presets",
+          "level": 2
+        },
+        {
+          "id": "bounds",
+          "text": "Bornes et échantillons",
+          "level": 2
+        },
+        {
+          "id": "capacity",
+          "text": "Capacités",
+          "level": 2
+        },
+        {
+          "id": "controls",
+          "text": "Réglages d’apprentissage",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "searchSections": [
+        {
+          "anchor": "presets",
+          "start": 10,
+          "end": 494
+        },
+        {
+          "anchor": "bounds",
+          "start": 520,
+          "end": 833
+        },
+        {
+          "anchor": "capacity",
+          "start": 846,
+          "end": 1393
+        },
+        {
+          "anchor": "controls",
+          "start": 1421,
+          "end": 1781
+        }
+      ],
+      "languages": [],
+      "code": "",
+      "assets": [],
+      "links": [
+        "#/fr/sampling/mis"
+      ],
+      "kind": "guide",
+      "revision": "958cde20ef2f"
+    },
+    {
+      "id": "cpu",
+      "title": "Intégration CPU",
+      "description": "Créer une session CPU, interroger le guide et échantillonner le mélange défensif.",
+      "section": "Manuel",
+      "order": 3,
+      "parent": "overview",
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"query\">Créer et interroger<a class=\"heading-anchor\" href=\"#/fr/cpu/query\" aria-label=\"Lien vers Créer et interroger\">#</a></h2><p>Incluez <code>&lt;cynpg/core/session.hpp&gt;</code> et liez <code>cynpg::core</code>. Vérifiez les Result/Status renvoyés par création, requêtes et entraînement. Les sessions réutilisent des zones de travail et ne sont pas thread-safe.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>cpp</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-cpp\"><span class=\"code-line\" id=\"L1\" data-line=\"1\"><span class=\"token macro property\"><span class=\"token directive-hash\">#</span><span class=\"token directive keyword\">include</span> <span class=\"token string\">&lt;cynpg/core/session.hpp></span></span></span><span class=\"code-line\" id=\"L2\" data-line=\"2\"><span class=\"token macro property\"><span class=\"token directive-hash\">#</span><span class=\"token directive keyword\">include</span> <span class=\"token string\">&lt;iostream></span></span></span><span class=\"code-line\" id=\"L3\" data-line=\"3\"> </span><span class=\"code-line\" id=\"L4\" data-line=\"4\"><span class=\"token keyword\">int</span> <span class=\"token function\">main</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span> <span class=\"token punctuation\">{</span></span><span class=\"code-line\" id=\"L5\" data-line=\"5\">    cynpg<span class=\"token double-colon punctuation\">::</span>NpgConfig cfg<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L6\" data-line=\"6\">    <span class=\"token keyword\">auto</span> created <span class=\"token operator\">=</span> cynpg<span class=\"token double-colon punctuation\">::</span><span class=\"token class-name\">CpuNpgSession</span><span class=\"token double-colon punctuation\">::</span><span class=\"token function\">create</span><span class=\"token punctuation\">(</span>cfg<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L7\" data-line=\"7\">    <span class=\"token keyword\">if</span> <span class=\"token punctuation\">(</span><span class=\"token operator\">!</span>created<span class=\"token punctuation\">)</span> <span class=\"token keyword\">return</span> <span class=\"token number\">1</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L8\" data-line=\"8\">    <span class=\"token keyword\">auto</span> session <span class=\"token operator\">=</span> std<span class=\"token double-colon punctuation\">::</span><span class=\"token function\">move</span><span class=\"token punctuation\">(</span>created<span class=\"token punctuation\">)</span><span class=\"token punctuation\">.</span><span class=\"token function\">value</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L9\" data-line=\"9\">    cynpg<span class=\"token double-colon punctuation\">::</span>GuideQuery query<span class=\"token punctuation\">{</span><span class=\"token punctuation\">{</span><span class=\"token number\">0</span><span class=\"token punctuation\">,</span><span class=\"token number\">1</span><span class=\"token punctuation\">,</span><span class=\"token number\">0</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">,</span><span class=\"token number\">0</span><span class=\"token punctuation\">,</span><span class=\"token punctuation\">{</span><span class=\"token number\">0</span><span class=\"token punctuation\">,</span><span class=\"token number\">1</span><span class=\"token punctuation\">,</span><span class=\"token number\">0</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">,</span><span class=\"token number\">1</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L10\" data-line=\"10\">    cynpg<span class=\"token double-colon punctuation\">::</span>VmfMixture guide<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L11\" data-line=\"11\">    <span class=\"token keyword\">if</span> <span class=\"token punctuation\">(</span><span class=\"token operator\">!</span>session<span class=\"token punctuation\">.</span><span class=\"token function\">queryGuide</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">{</span><span class=\"token operator\">&amp;</span>query<span class=\"token punctuation\">,</span><span class=\"token number\">1</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">,</span><span class=\"token punctuation\">{</span><span class=\"token operator\">&amp;</span>guide<span class=\"token punctuation\">,</span><span class=\"token number\">1</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span> <span class=\"token keyword\">return</span> <span class=\"token number\">1</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L12\" data-line=\"12\">    cynpg<span class=\"token double-colon punctuation\">::</span>Rng <span class=\"token function\">rng</span><span class=\"token punctuation\">(</span><span class=\"token number\">123</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L13\" data-line=\"13\">    <span class=\"token keyword\">auto</span> sample <span class=\"token operator\">=</span> cynpg<span class=\"token double-colon punctuation\">::</span><span class=\"token function\">cynpgSampleGuidedMis</span><span class=\"token punctuation\">(</span></span><span class=\"code-line\" id=\"L14\" data-line=\"14\">        guide<span class=\"token punctuation\">,</span></span><span class=\"code-line\" id=\"L15\" data-line=\"15\">        <span class=\"token punctuation\">[</span><span class=\"token operator\">&amp;</span><span class=\"token punctuation\">]</span><span class=\"token punctuation\">(</span>cynpg<span class=\"token double-colon punctuation\">::</span>Rng<span class=\"token operator\">&amp;</span> r<span class=\"token punctuation\">)</span> <span class=\"token punctuation\">{</span></span><span class=\"code-line\" id=\"L16\" data-line=\"16\">            <span class=\"token keyword\">return</span> cynpg<span class=\"token double-colon punctuation\">::</span><span class=\"token function\">sampleCosineHemisphere</span><span class=\"token punctuation\">(</span>query<span class=\"token punctuation\">.</span>normal<span class=\"token punctuation\">,</span>r<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L17\" data-line=\"17\">        <span class=\"token punctuation\">}</span><span class=\"token punctuation\">,</span></span><span class=\"code-line\" id=\"L18\" data-line=\"18\">        <span class=\"token punctuation\">[</span><span class=\"token operator\">&amp;</span><span class=\"token punctuation\">]</span><span class=\"token punctuation\">(</span>cynpg<span class=\"token double-colon punctuation\">::</span>Vec3 wi<span class=\"token punctuation\">)</span> <span class=\"token punctuation\">{</span></span><span class=\"code-line\" id=\"L19\" data-line=\"19\">            <span class=\"token keyword\">return</span> cynpg<span class=\"token double-colon punctuation\">::</span><span class=\"token function\">cosineHemispherePdf</span><span class=\"token punctuation\">(</span>query<span class=\"token punctuation\">.</span>normal<span class=\"token punctuation\">,</span>wi<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L20\" data-line=\"20\">        <span class=\"token punctuation\">}</span><span class=\"token punctuation\">,</span> cfg<span class=\"token punctuation\">.</span>alpha<span class=\"token punctuation\">,</span> rng<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L21\" data-line=\"21\">    std<span class=\"token double-colon punctuation\">::</span>cout <span class=\"token operator\">&lt;&lt;</span> sample<span class=\"token punctuation\">.</span>pdf <span class=\"token operator\">&lt;&lt;</span> <span class=\"token char\">'\\n'</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L22\" data-line=\"22\"><span class=\"token punctuation\">}</span></span></code></pre></div><p>L’échantillon contient une direction unitaire, la PDF combinée qui l’a généré et un indicateur de stratégie. Tracez cette direction dans le moteur, évaluez la contribution BSDF et divisez par la PDF renvoyée.</p>\n<h2 id=\"api\">Opérations publiques de la session<a class=\"heading-anchor\" href=\"#/fr/cpu/api\" aria-label=\"Lien vers Opérations publiques de la session\">#</a></h2><table>\n<thead>\n<tr>\n<th>Opération</th>\n<th>Entrées et résultat</th>\n</tr>\n</thead>\n<tbody><tr>\n<td><code>create(config)</code></td>\n<td>Valide la configuration et crée le réseau CyNNL</td>\n</tr>\n<tr>\n<td><code>queryGuide(queries, output, useEma=true)</code></td>\n<td>Spans de même taille ; écrit un mélange par requête</td>\n</tr>\n<tr>\n<td><code>trainStep(samples)</code></td>\n<td>Renvoie KL moyenne, poids moyen, pseudo-L2 et nombre d’échantillons</td>\n</tr>\n<tr>\n<td><code>config()</code>, <code>network()</code></td>\n<td>Inspection en lecture seule de la configuration et de CyNNL</td>\n</tr>\n</tbody></table>\n<p>Les lots vides sont acceptés. Requêtes invalides, directions d’entraînement non unitaires et PDF génératrices non positives sont refusées. Le span de sortie doit correspondre exactement au nombre de requêtes et respecter la capacité. Consultez l’<a href=\"#/fr/training/collect\">entraînement</a> pour remplir les observations.</p>\n",
+      "text": "Créer et interroger # Incluez <cynpg/core/session.hpp> et liez cynpg::core . Vérifiez les Result/Status renvoyés par création, requêtes et entraînement. Les sessions réutilisent des zones de travail et ne sont pas thread-safe. cpp Copier # include <cynpg/core/session.hpp> # include <iostream> int main ( ) { cynpg :: NpgConfig cfg ; auto created = cynpg :: CpuNpgSession :: create ( cfg ) ; if ( ! created ) return 1 ; auto session = std :: move ( created ) . value ( ) ; cynpg :: GuideQuery query { { 0 , 1 , 0 } , 0 , { 0 , 1 , 0 } , 1 } ; cynpg :: VmfMixture guide ; if ( ! session . queryGuide ( { & query , 1 } , { & guide , 1 } ) ) return 1 ; cynpg :: Rng rng ( 123 ) ; auto sample = cynpg :: cynpgSampleGuidedMis ( guide , [ & ] ( cynpg :: Rng & r ) { return cynpg :: sampleCosineHemisphere ( query . normal , r ) ; } , [ & ] ( cynpg :: Vec3 wi ) { return cynpg :: cosineHemispherePdf ( query . normal , wi ) ; } , cfg . alpha , rng ) ; std :: cout << sample . pdf << '\\n' ; } L’échantillon contient une direction unitaire, la PDF combinée qui l’a généré et un indicateur de stratégie. Tracez cette direction dans le moteur, évaluez la contribution BSDF et divisez par la PDF renvoyée. Opérations publiques de la session # Opération Entrées et résultat create(config) Valide la configuration et crée le réseau CyNNL queryGuide(queries, output, useEma=true) Spans de même taille ; écrit un mélange par requête trainStep(samples) Renvoie KL moyenne, poids moyen, pseudo-L2 et nombre d’échantillons config() , network() Inspection en lecture seule de la configuration et de CyNNL Les lots vides sont acceptés. Requêtes invalides, directions d’entraînement non unitaires et PDF génératrices non positives sont refusées. Le span de sortie doit correspondre exactement au nombre de requêtes et respecter la capacité. Consultez l’ entraînement pour remplir les observations. #include <cynpg/core/session.hpp> #include <iostream> int main() { cynpg::NpgConfig cfg; auto created = cynpg::CpuNpgSession::create(cfg); if (!created) return 1; auto session = std::move(created).value(); cynpg::GuideQuery query{{0,1,0},0,{0,1,0},1}; cynpg::VmfMixture guide; if (!session.queryGuide({&query,1},{&guide,1})) return 1; cynpg::Rng rng(123); auto sample = cynpg::cynpgSampleGuidedMis( guide, [&](cynpg::Rng& r) { return cynpg::sampleCosineHemisphere(query.normal,r); }, [&](cynpg::Vec3 wi) { return cynpg::cosineHemispherePdf(query.normal,wi); }, cfg.alpha, rng); std::cout << sample.pdf << '\\n'; }",
+      "headings": [
+        {
+          "id": "query",
+          "text": "Créer et interroger",
+          "level": 2
+        },
+        {
+          "id": "api",
+          "text": "Opérations publiques de la session",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6",
+        "L7",
+        "L8",
+        "L9",
+        "L10",
+        "L11",
+        "L12",
+        "L13",
+        "L14",
+        "L15",
+        "L16",
+        "L17",
+        "L18",
+        "L19",
+        "L20",
+        "L21",
+        "L22"
+      ],
+      "searchSections": [
+        {
+          "anchor": "query",
+          "start": 22,
+          "end": 1193
+        },
+        {
+          "anchor": "api",
+          "start": 1231,
+          "end": 1875
+        }
+      ],
+      "languages": [
+        "cpp"
+      ],
+      "code": "#include <cynpg/core/session.hpp>\n#include <iostream>\n\nint main() {\n    cynpg::NpgConfig cfg;\n    auto created = cynpg::CpuNpgSession::create(cfg);\n    if (!created) return 1;\n    auto session = std::move(created).value();\n    cynpg::GuideQuery query{{0,1,0},0,{0,1,0},1};\n    cynpg::VmfMixture guide;\n    if (!session.queryGuide({&query,1},{&guide,1})) return 1;\n    cynpg::Rng rng(123);\n    auto sample = cynpg::cynpgSampleGuidedMis(\n        guide,\n        [&](cynpg::Rng& r) {\n            return cynpg::sampleCosineHemisphere(query.normal,r);\n        },\n        [&](cynpg::Vec3 wi) {\n            return cynpg::cosineHemispherePdf(query.normal,wi);\n        }, cfg.alpha, rng);\n    std::cout << sample.pdf << '\\n';\n}",
+      "assets": [],
+      "links": [
+        "#/fr/training/collect"
+      ],
+      "kind": "guide",
+      "revision": "8b9d84e3f88c"
+    },
+    {
+      "id": "licensing",
+      "title": "Licences et redistribution",
+      "description": "Conserver les notices de la bibliothèque et de ses dépendances documentaires.",
+      "section": "Manuel",
+      "order": 9,
+      "parent": "overview",
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"license\">Licence de la bibliothèque<a class=\"heading-anchor\" href=\"#/fr/licensing/license\" aria-label=\"Lien vers Licence de la bibliothèque\">#</a></h2><p>CyNPG utilise la licence MIT. CyNNL demeure une dépendance MIT externe et fournit l’implémentation neuronale. Conservez les mentions de copyright et d’autorisation applicables en redistribuant sources ou composants compilés.</p>\n<table>\n<thead>\n<tr>\n<th>Composant</th>\n<th>Conditions</th>\n<th>Périmètre</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>CyNPG</td>\n<td>MIT</td>\n<td>Guidage C++/Slang et benchmark</td>\n</tr>\n<tr>\n<td>CyNNL v0.2</td>\n<td>MIT</td>\n<td>Encodages neuronaux, inférence, entraînement et EMA</td>\n</tr>\n<tr>\n<td>volk</td>\n<td>MIT</td>\n<td>Chargeur Vulkan optionnel</td>\n</tr>\n<tr>\n<td>Vulkan-Headers</td>\n<td>MIT OU Apache-2.0</td>\n<td>En-têtes Vulkan optionnels ; choix MIT disponible</td>\n</tr>\n<tr>\n<td>Slang</td>\n<td>MIT et notices des composants</td>\n<td>Compilateur de génération, non lié à CyNPG</td>\n</tr>\n<tr>\n<td>CyDoc 0.2.0</td>\n<td>MIT</td>\n<td>Génération documentaire et lecteur distribué</td>\n</tr>\n<tr>\n<td>marked, Prism, esbuild</td>\n<td>MIT</td>\n<td>Compilation, coloration et assemblage de la documentation</td>\n</tr>\n</tbody></table>\n<p>Les notices du lecteur sont distribuées sous <code>DocData/assets/licenses/</code>. Ce tableau est un index et ne remplace pas les textes complets. Le runtime de la bibliothèque C++ ne demande ni Node.js ni CyDoc.</p>\n<h2 id=\"references\">Références<a class=\"heading-anchor\" href=\"#/fr/licensing/references\" aria-label=\"Lien vers Références\">#</a></h2><p>L’implémentation mathématique indépendante suit <a href=\"https://neuropara.github.io/\" target=\"_blank\" rel=\"noopener noreferrer\">Neural Parametric Mixtures for Path Guiding</a> de Dong, Wang et Li, et l’<a href=\"https://www.mitsuba-renderer.org/~wenzel/files/vmf.pdf\" target=\"_blank\" rel=\"noopener noreferrer\">échantillonnage vMF stable</a> décrit par Jakob.</p>\n<p>Le dépôt des sources est <a href=\"https://github.com/MrMybal/CyNPG\" target=\"_blank\" rel=\"noopener noreferrer\">MrMybal/CyNPG</a>, la dépendance neuronale est <a href=\"https://github.com/MrMybal/CyNNL\" target=\"_blank\" rel=\"noopener noreferrer\">MrMybal/CyNNL</a> et l’outil documentaire est <a href=\"https://github.com/MrMybal/CyDoc\" target=\"_blank\" rel=\"noopener noreferrer\">MrMybal/CyDoc</a>. Utilisez le suivi des problèmes du dépôt pour les dysfonctionnements ; une distribution des sources ne définit pas un statut stable, alpha ou bêta.</p>\n",
+      "text": "Licence de la bibliothèque # CyNPG utilise la licence MIT. CyNNL demeure une dépendance MIT externe et fournit l’implémentation neuronale. Conservez les mentions de copyright et d’autorisation applicables en redistribuant sources ou composants compilés. Composant Conditions Périmètre CyNPG MIT Guidage C++/Slang et benchmark CyNNL v0.2 MIT Encodages neuronaux, inférence, entraînement et EMA volk MIT Chargeur Vulkan optionnel Vulkan-Headers MIT OU Apache-2.0 En-têtes Vulkan optionnels ; choix MIT disponible Slang MIT et notices des composants Compilateur de génération, non lié à CyNPG CyDoc 0.2.0 MIT Génération documentaire et lecteur distribué marked, Prism, esbuild MIT Compilation, coloration et assemblage de la documentation Les notices du lecteur sont distribuées sous DocData/assets/licenses/ . Ce tableau est un index et ne remplace pas les textes complets. Le runtime de la bibliothèque C++ ne demande ni Node.js ni CyDoc. Références # L’implémentation mathématique indépendante suit Neural Parametric Mixtures for Path Guiding de Dong, Wang et Li, et l’ échantillonnage vMF stable décrit par Jakob. Le dépôt des sources est MrMybal/CyNPG , la dépendance neuronale est MrMybal/CyNNL et l’outil documentaire est MrMybal/CyDoc . Utilisez le suivi des problèmes du dépôt pour les dysfonctionnements ; une distribution des sources ne définit pas un statut stable, alpha ou bêta.",
+      "headings": [
+        {
+          "id": "license",
+          "text": "Licence de la bibliothèque",
+          "level": 2
+        },
+        {
+          "id": "references",
+          "text": "Références",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "searchSections": [
+        {
+          "anchor": "license",
+          "start": 29,
+          "end": 937
+        },
+        {
+          "anchor": "references",
+          "start": 951,
+          "end": 1389
+        }
+      ],
+      "languages": [],
+      "code": "",
+      "assets": [],
+      "links": [
+        "https://neuropara.github.io/",
+        "https://www.mitsuba-renderer.org/~wenzel/files/vmf.pdf",
+        "https://github.com/MrMybal/CyNPG",
+        "https://github.com/MrMybal/CyNNL",
+        "https://github.com/MrMybal/CyDoc"
+      ],
+      "kind": "guide",
+      "revision": "e95601e1774a"
+    },
+    {
+      "id": "overview",
+      "title": "Présentation de CyNPG",
+      "description": "Choisir une intégration de guidage pour votre moteur.",
+      "section": "Manuel",
+      "order": 0,
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"start\">Commencer avec votre moteur<a class=\"heading-anchor\" href=\"#/fr/overview/start\" aria-label=\"Lien vers Commencer avec votre moteur\">#</a></h2><p>CyNPG 0.1.0 apprend des propositions directionnelles pour le path tracing indirect. La bibliothèque consomme CyNNL v0.2 pour les encodages neuronaux, l’inférence MLP, Adam et EMA. Elle fournit l’échantillonnage et l’enregistrement des commandes ; votre moteur fournit la géométrie, le BSDF et la radiance incidente tracée.</p>\n<ul>\n<li><a href=\"#/fr/quickstart/build\">Compiler la bibliothèque</a> en mode CPU seul ou Vulkan.</li>\n<li><a href=\"#/fr/configuration/presets\">Choisir un preset</a> et les bornes de la scène.</li>\n<li><a href=\"#/fr/cpu/query\">Utiliser la session CPU</a> ou <a href=\"#/fr/vulkan/record\">enregistrer le calcul Vulkan</a>.</li>\n<li><a href=\"#/fr/shaders/inline\">Importer le module Slang inline</a>.</li>\n<li><a href=\"#/fr/sampling/mis\">Respecter le contrat de l’estimateur</a> et <a href=\"#/fr/training/collect\">entraîner à partir des rayons</a>.</li>\n<li><a href=\"#/fr/benchmarks/run\">Lancer le benchmark de la porte</a>.</li>\n</ul>\n<h2 id=\"paths\">Deux modes d’intégration<a class=\"heading-anchor\" href=\"#/fr/overview/paths\" aria-label=\"Lien vers Deux modes d’intégration\">#</a></h2><p>Le mode par lots prépare les requêtes, exécute l’inférence fusionnée CyNNL et décode quatre ou huit lobes sphériques. Il convient aux files de rayons wavefront et accepte un compteur GPU. Le mode Slang inline lit les mêmes tampons EMA courants par des BufferSlice en lecture seule.</p>\n<p>L’hôte possède son périphérique Vulkan et soumet les frames. Une compilation CPU ne demande ni Vulkan ni Slang. CyDoc 0.2.0 fournit ce lecteur bilingue hors ligne ; sa version est indépendante de CyNPG et CyNNL.</p>\n<h2 id=\"image\">Exemple d’éclairage indirect<a class=\"heading-anchor\" href=\"#/fr/overview/image\" aria-label=\"Lien vers Exemple d’éclairage indirect\">#</a></h2><p>Le comparatif montre les surfaces réceptrices d’une pièce sombre reliée à une pièce éclairée par une ouverture étroite. Les deux images à faible nombre d’échantillons utilisent quatre échantillons par pixel. La référence en utilise 1024. L’affichage est tonemappé ; l’erreur numérique est évaluée en RGB linéaire.</p>\n<figure data-cydoc-module=\"image\" data-cydoc-id=\"door-comparison\" data-config=\"{&quot;id&quot;:&quot;door-comparison&quot;,&quot;src&quot;:&quot;assets/screenshots/door-comparison-fr.png&quot;,&quot;alt&quot;:&quot;Référence, échantillonnage BSDF et guidage neuronal dans la scène de porte indirecte&quot;,&quot;controls&quot;:&quot;minimal&quot;}\"><img src=\"assets/screenshots/door-comparison-fr.png\" alt=\"Référence, échantillonnage BSDF et guidage neuronal dans la scène de porte indirecte\" loading=\"lazy\" decoding=\"async\"></figure><p>Consultez les <a href=\"#/fr/licensing/license\">licences</a> avant de redistribuer la bibliothèque ou le lecteur.</p>\n",
+      "text": "Commencer avec votre moteur # CyNPG 0.1.0 apprend des propositions directionnelles pour le path tracing indirect. La bibliothèque consomme CyNNL v0.2 pour les encodages neuronaux, l’inférence MLP, Adam et EMA. Elle fournit l’échantillonnage et l’enregistrement des commandes ; votre moteur fournit la géométrie, le BSDF et la radiance incidente tracée. Compiler la bibliothèque en mode CPU seul ou Vulkan. Choisir un preset et les bornes de la scène. Utiliser la session CPU ou enregistrer le calcul Vulkan . Importer le module Slang inline . Respecter le contrat de l’estimateur et entraîner à partir des rayons . Lancer le benchmark de la porte . Deux modes d’intégration # Le mode par lots prépare les requêtes, exécute l’inférence fusionnée CyNNL et décode quatre ou huit lobes sphériques. Il convient aux files de rayons wavefront et accepte un compteur GPU. Le mode Slang inline lit les mêmes tampons EMA courants par des BufferSlice en lecture seule. L’hôte possède son périphérique Vulkan et soumet les frames. Une compilation CPU ne demande ni Vulkan ni Slang. CyDoc 0.2.0 fournit ce lecteur bilingue hors ligne ; sa version est indépendante de CyNPG et CyNNL. Exemple d’éclairage indirect # Le comparatif montre les surfaces réceptrices d’une pièce sombre reliée à une pièce éclairée par une ouverture étroite. Les deux images à faible nombre d’échantillons utilisent quatre échantillons par pixel. La référence en utilise 1024. L’affichage est tonemappé ; l’erreur numérique est évaluée en RGB linéaire. Consultez les licences avant de redistribuer la bibliothèque ou le lecteur.",
+      "headings": [
+        {
+          "id": "start",
+          "text": "Commencer avec votre moteur",
+          "level": 2
+        },
+        {
+          "id": "paths",
+          "text": "Deux modes d’intégration",
+          "level": 2
+        },
+        {
+          "id": "image",
+          "text": "Exemple d’éclairage indirect",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "searchSections": [
+        {
+          "anchor": "start",
+          "start": 30,
+          "end": 648
+        },
+        {
+          "anchor": "paths",
+          "start": 676,
+          "end": 1169
+        },
+        {
+          "anchor": "image",
+          "start": 1201,
+          "end": 1590
+        }
+      ],
+      "languages": [],
+      "code": "",
+      "assets": [
+        "assets/screenshots/door-comparison-fr.png"
+      ],
+      "links": [
+        "#/fr/quickstart/build",
+        "#/fr/configuration/presets",
+        "#/fr/cpu/query",
+        "#/fr/vulkan/record",
+        "#/fr/shaders/inline",
+        "#/fr/sampling/mis",
+        "#/fr/training/collect",
+        "#/fr/benchmarks/run",
+        "#/fr/licensing/license"
+      ],
+      "kind": "guide",
+      "revision": "4c74aaf4dd4d"
+    },
+    {
+      "id": "quickstart",
+      "title": "Compiler et intégrer",
+      "description": "Compiler les cibles CPU ou Vulkan et les lier au moteur.",
+      "section": "Manuel",
+      "order": 1,
+      "parent": "overview",
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"dependencies\">Récupérer les dépendances<a class=\"heading-anchor\" href=\"#/fr/quickstart/dependencies\" aria-label=\"Lien vers Récupérer les dépendances\">#</a></h2><p>Prévoyez un compilateur C++20 et CMake 3.24 ou plus récent. Les presets fournis demandent CMake 3.25+ et Ninja. Sous Windows, utilisez un terminal développeur Visual Studio x64. CyNNL reste dans un dossier de sources distinct :</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"L1\" data-line=\"1\"><span class=\"token function\">git</span> clone https://github.com/MrMybal/CyNNL.git</span><span class=\"code-line\" id=\"L2\" data-line=\"2\"><span class=\"token function\">git</span> <span class=\"token parameter variable\">-C</span> CyNNL checkout e88089a84128bd4e9cea745d92d8e41def14fdcd</span><span class=\"code-line\" id=\"L3\" data-line=\"3\"><span class=\"token function\">git</span> clone https://github.com/MrMybal/CyNPG.git</span><span class=\"code-line\" id=\"L4\" data-line=\"4\"><span class=\"token builtin class-name\">cd</span> CyNPG</span></code></pre></div><h2 id=\"build\">Compiler<a class=\"heading-anchor\" href=\"#/fr/quickstart/build\" aria-label=\"Lien vers Compiler\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\">cmake <span class=\"token parameter variable\">--preset</span> cpu-release</span><span class=\"code-line\" id=\"code-2-L2\" data-line=\"2\">cmake <span class=\"token parameter variable\">--build</span> <span class=\"token parameter variable\">--preset</span> cpu-release</span><span class=\"code-line\" id=\"code-2-L3\" data-line=\"3\">ctest <span class=\"token parameter variable\">--preset</span> cpu-release</span></code></pre></div><p>Vous obtenez <code>cynpg_core</code>, <code>cynpg-tests-cpu</code> et le benchmark CPU. Aucun runtime GPU n’est requis.</p>\n<p>Pour Vulkan :</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"code-3-L1\" data-line=\"1\">cmake <span class=\"token parameter variable\">--preset</span> vk-release</span><span class=\"code-line\" id=\"code-3-L2\" data-line=\"2\">cmake <span class=\"token parameter variable\">--build</span> <span class=\"token parameter variable\">--preset</span> vk-release</span><span class=\"code-line\" id=\"code-3-L3\" data-line=\"3\">ctest <span class=\"token parameter variable\">--preset</span> vk-release</span></code></pre></div><p>Le périphérique doit prendre en charge Vulkan 1.3 et les fonctionnalités exigées par le backend CyNNL choisi. CyNNL trouve ou télécharge son compilateur de shaders. Définissez <code>CYNNL_SLANGC_PATH</code> pour utiliser un <code>slangc</code> installé. Une première configuration Vulkan peut nécessiter le réseau pour les dépendances fixées.</p>\n<h2 id=\"embedding\">Intégrer avec CMake<a class=\"heading-anchor\" href=\"#/fr/quickstart/embedding\" aria-label=\"Lien vers Intégrer avec CMake\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>cmake</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-cmake\"><span class=\"code-line\" id=\"code-4-L1\" data-line=\"1\"><span class=\"token keyword\">set</span><span class=\"token punctuation\">(</span>CYNNL_DIR <span class=\"token string\">\"/path/to/CyNNL\"</span> <span class=\"token variable\">CACHE</span> PATH <span class=\"token string\">\"\"</span><span class=\"token punctuation\">)</span></span><span class=\"code-line\" id=\"code-4-L2\" data-line=\"2\"><span class=\"token keyword\">set</span><span class=\"token punctuation\">(</span>CYNPG_ENABLE_VULKAN <span class=\"token boolean\">OFF</span> <span class=\"token variable\">CACHE</span> BOOL <span class=\"token string\">\"\"</span><span class=\"token punctuation\">)</span></span><span class=\"code-line\" id=\"code-4-L3\" data-line=\"3\"><span class=\"token keyword\">add_subdirectory</span><span class=\"token punctuation\">(</span>external/CyNPG<span class=\"token punctuation\">)</span></span><span class=\"code-line\" id=\"code-4-L4\" data-line=\"4\"><span class=\"token keyword\">target_link_libraries</span><span class=\"token punctuation\">(</span>renderer <span class=\"token namespace\">PRIVATE</span> <span class=\"token inserted class-name\">cynpg::core</span><span class=\"token punctuation\">)</span></span></code></pre></div><p>Activez Vulkan et liez <code>cynpg::vk</code> pour enregistrer les commandes. Tests et benchmarks sont désactivés par défaut quand CyNPG est un sous-projet. Le runtime C++ ne dépend ni de Node.js, ni de Python, PyTorch ou CUDA.</p>\n",
+      "text": "Récupérer les dépendances # Prévoyez un compilateur C++20 et CMake 3.24 ou plus récent. Les presets fournis demandent CMake 3.25+ et Ninja. Sous Windows, utilisez un terminal développeur Visual Studio x64. CyNNL reste dans un dossier de sources distinct : sh Copier git clone https://github.com/MrMybal/CyNNL.git git -C CyNNL checkout e88089a84128bd4e9cea745d92d8e41def14fdcd git clone https://github.com/MrMybal/CyNPG.git cd CyNPG Compiler # sh Copier cmake --preset cpu-release cmake --build --preset cpu-release ctest --preset cpu-release Vous obtenez cynpg_core , cynpg-tests-cpu et le benchmark CPU. Aucun runtime GPU n’est requis. Pour Vulkan : sh Copier cmake --preset vk-release cmake --build --preset vk-release ctest --preset vk-release Le périphérique doit prendre en charge Vulkan 1.3 et les fonctionnalités exigées par le backend CyNNL choisi. CyNNL trouve ou télécharge son compilateur de shaders. Définissez CYNNL_SLANGC_PATH pour utiliser un slangc installé. Une première configuration Vulkan peut nécessiter le réseau pour les dépendances fixées. Intégrer avec CMake # cmake Copier set ( CYNNL_DIR \"/path/to/CyNNL\" CACHE PATH \"\" ) set ( CYNPG_ENABLE_VULKAN OFF CACHE BOOL \"\" ) add_subdirectory ( external/CyNPG ) target_link_libraries ( renderer PRIVATE cynpg::core ) Activez Vulkan et liez cynpg::vk pour enregistrer les commandes. Tests et benchmarks sont désactivés par défaut quand CyNPG est un sous-projet. Le runtime C++ ne dépend ni de Node.js, ni de Python, PyTorch ou CUDA. git clone https://github.com/MrMybal/CyNNL.git git -C CyNNL checkout e88089a84128bd4e9cea745d92d8e41def14fdcd git clone https://github.com/MrMybal/CyNPG.git cd CyNPG cmake --preset cpu-release cmake --build --preset cpu-release ctest --preset cpu-release cmake --preset vk-release cmake --build --preset vk-release ctest --preset vk-release set(CYNNL_DIR \"/path/to/CyNNL\" CACHE PATH \"\") set(CYNPG_ENABLE_VULKAN OFF CACHE BOOL \"\") add_subdirectory(external/CyNPG) target_link_libraries(renderer PRIVATE cynpg::core)",
+      "headings": [
+        {
+          "id": "dependencies",
+          "text": "Récupérer les dépendances",
+          "level": 2
+        },
+        {
+          "id": "build",
+          "text": "Compiler",
+          "level": 2
+        },
+        {
+          "id": "embedding",
+          "text": "Intégrer avec CMake",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "code-2-L1",
+        "code-2-L2",
+        "code-2-L3",
+        "code-3-L1",
+        "code-3-L2",
+        "code-3-L3",
+        "code-4-L1",
+        "code-4-L2",
+        "code-4-L3",
+        "code-4-L4"
+      ],
+      "searchSections": [
+        {
+          "anchor": "dependencies",
+          "start": 28,
+          "end": 431
+        },
+        {
+          "anchor": "build",
+          "start": 443,
+          "end": 1063
+        },
+        {
+          "anchor": "embedding",
+          "start": 1086,
+          "end": 1499
+        }
+      ],
+      "languages": [
+        "bash",
+        "cmake"
+      ],
+      "code": "git clone https://github.com/MrMybal/CyNNL.git\ngit -C CyNNL checkout e88089a84128bd4e9cea745d92d8e41def14fdcd\ngit clone https://github.com/MrMybal/CyNPG.git\ncd CyNPG\ncmake --preset cpu-release\ncmake --build --preset cpu-release\nctest --preset cpu-release\ncmake --preset vk-release\ncmake --build --preset vk-release\nctest --preset vk-release\nset(CYNNL_DIR \"/path/to/CyNNL\" CACHE PATH \"\")\nset(CYNPG_ENABLE_VULKAN OFF CACHE BOOL \"\")\nadd_subdirectory(external/CyNPG)\ntarget_link_libraries(renderer PRIVATE cynpg::core)",
+      "assets": [],
+      "links": [],
+      "kind": "guide",
+      "revision": "fc503646cb0e"
+    },
+    {
+      "id": "sampling",
+      "title": "Échantillonnage et PDF",
+      "description": "Utiliser les lobes sphériques normalisés et la densité génératrice complète.",
+      "section": "Manuel",
+      "order": 6,
+      "parent": "overview",
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"lobes\">Mélanges sphériques<a class=\"heading-anchor\" href=\"#/fr/sampling/lobes\" aria-label=\"Lien vers Mélanges sphériques\">#</a></h2><p>Chaque lobe contient une direction moyenne unitaire, une concentration et un poids de mélange positif ou nul. Le réseau émet des valeurs entrelacées <code>[z,vx,vy,vz,s]</code>. Softmax normalise les poids ; une normalisation protégée produit les directions ; softplus et clamp donnent les concentrations jusqu’à 500.</p>\n<p>Pour une direction unitaire wi et une concentration k :</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>text</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-text\"><span class=\"code-line\" id=\"L1\" data-line=\"1\">p(wi) = k / (2*pi*(1-exp(-2*k))) * exp(k*(dot(mu,wi)-1))</span></code></pre></div><p>La branche uniforme vaut exactement <code>1/(4*pi)</code>. Son seuil brut décodé est partagé entre CPU et Slang afin d’aligner le comportement à la coupure. Une direction brute nulle utilise +Z. Un mélange inféré non fini utilise un repli uniforme. L’échantillonnage utilise une CDF inverse stable et une base orthonormée ; la PDF du mélange somme tous les lobes.</p>\n<h2 id=\"mis\">MIS défensif à un échantillon<a class=\"heading-anchor\" href=\"#/fr/sampling/mis\" aria-label=\"Lien vers MIS défensif à un échantillon\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>text</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-text\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\">qMix(wi) = (1-alpha)*qBsdf(wi) + alpha*qGuide(wi)</span></code></pre></div><p>Choisissez le guide avec probabilité alpha, sinon le BSDF, puis évaluez qMix complet dans la direction renvoyée. Divisez le throughput de rendu par qMix. Ne divisez jamais par la seule PDF du lobe ou de la stratégie sélectionnée.</p>\n<ul>\n<li>Gardez alpha dans [0.25,0.75].</li>\n<li>Utilisez une paire échantillonnage/PDF analytique BSDF cohérente.</li>\n<li>Ne rejetez, retournez ou rééchantillonnez pas une direction guidée sous la surface ; sa contribution BSDF est nulle.</li>\n<li>Ne bornez pas la PDF de l’estimateur ni le throughput de rendu.</li>\n<li>Traitez les événements BSDF delta avec leur masse discrète hors de cette API à densités continues.</li>\n<li>Figez la proposition d’un lot pendant la collecte, puis entraînez.</li>\n</ul>\n<p>Avec ce contrat, l’espérance est conservée pour tout guide valide, même non entraîné. Le guidage modifie la variance et non l’intégrale cible.</p>\n<h2 id=\"api\">Fonctions mathématiques CPU<a class=\"heading-anchor\" href=\"#/fr/sampling/api\" aria-label=\"Lien vers Fonctions mathématiques CPU\">#</a></h2><p>Incluez <code>&lt;cynpg/core/math.hpp&gt;</code>. Les fonctions publiques comprennent <code>decodeVmf</code>, <code>vmfPdf</code>, <code>sampleVmf</code>, <code>cynpgSampleVmfMixture</code>, <code>cynpgEvalVmfMixturePdf</code>, <code>cynpgSampleGuidedMis</code> et <code>computeKlGradient</code>. Elles attendent des directions unitaires et des mélanges décodés valides. Les sessions valident les enregistrements d’entrée de niveau supérieur.</p>\n",
+      "text": "Mélanges sphériques # Chaque lobe contient une direction moyenne unitaire, une concentration et un poids de mélange positif ou nul. Le réseau émet des valeurs entrelacées [z,vx,vy,vz,s] . Softmax normalise les poids ; une normalisation protégée produit les directions ; softplus et clamp donnent les concentrations jusqu’à 500. Pour une direction unitaire wi et une concentration k : text Copier p(wi) = k / (2*pi*(1-exp(-2*k))) * exp(k*(dot(mu,wi)-1)) La branche uniforme vaut exactement 1/(4*pi) . Son seuil brut décodé est partagé entre CPU et Slang afin d’aligner le comportement à la coupure. Une direction brute nulle utilise +Z. Un mélange inféré non fini utilise un repli uniforme. L’échantillonnage utilise une CDF inverse stable et une base orthonormée ; la PDF du mélange somme tous les lobes. MIS défensif à un échantillon # text Copier qMix(wi) = (1-alpha)*qBsdf(wi) + alpha*qGuide(wi) Choisissez le guide avec probabilité alpha, sinon le BSDF, puis évaluez qMix complet dans la direction renvoyée. Divisez le throughput de rendu par qMix. Ne divisez jamais par la seule PDF du lobe ou de la stratégie sélectionnée. Gardez alpha dans [0.25,0.75]. Utilisez une paire échantillonnage/PDF analytique BSDF cohérente. Ne rejetez, retournez ou rééchantillonnez pas une direction guidée sous la surface ; sa contribution BSDF est nulle. Ne bornez pas la PDF de l’estimateur ni le throughput de rendu. Traitez les événements BSDF delta avec leur masse discrète hors de cette API à densités continues. Figez la proposition d’un lot pendant la collecte, puis entraînez. Avec ce contrat, l’espérance est conservée pour tout guide valide, même non entraîné. Le guidage modifie la variance et non l’intégrale cible. Fonctions mathématiques CPU # Incluez <cynpg/core/math.hpp> . Les fonctions publiques comprennent decodeVmf , vmfPdf , sampleVmf , cynpgSampleVmfMixture , cynpgEvalVmfMixturePdf , cynpgSampleGuidedMis et computeKlGradient . Elles attendent des directions unitaires et des mélanges décodés valides. Les sessions valident les enregistrements d’entrée de niveau supérieur. p(wi) = k / (2*pi*(1-exp(-2*k))) * exp(k*(dot(mu,wi)-1)) qMix(wi) = (1-alpha)*qBsdf(wi) + alpha*qGuide(wi)",
+      "headings": [
+        {
+          "id": "lobes",
+          "text": "Mélanges sphériques",
+          "level": 2
+        },
+        {
+          "id": "mis",
+          "text": "MIS défensif à un échantillon",
+          "level": 2
+        },
+        {
+          "id": "api",
+          "text": "Fonctions mathématiques CPU",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "code-2-L1"
+      ],
+      "searchSections": [
+        {
+          "anchor": "lobes",
+          "start": 22,
+          "end": 804
+        },
+        {
+          "anchor": "mis",
+          "start": 837,
+          "end": 1715
+        },
+        {
+          "anchor": "api",
+          "start": 1746,
+          "end": 2085
+        }
+      ],
+      "languages": [
+        "text"
+      ],
+      "code": "p(wi) = k / (2*pi*(1-exp(-2*k))) * exp(k*(dot(mu,wi)-1))\nqMix(wi) = (1-alpha)*qBsdf(wi) + alpha*qGuide(wi)",
+      "assets": [],
+      "links": [],
+      "kind": "guide",
+      "revision": "ae5ba4e308b0"
+    },
+    {
+      "id": "shaders",
+      "title": "Slang inline",
+      "description": "Lier les tampons EMA courants et échantillonner dans un shader.",
+      "section": "Manuel",
+      "order": 5,
+      "parent": "vulkan",
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"inline\">Importer et lier<a class=\"heading-anchor\" href=\"#/fr/shaders/inline\" aria-label=\"Lien vers Importer et lier\">#</a></h2><p>Passez <code>shaders/public</code> de CyNPG et le dossier public de shaders CyNNL à <code>slangc -I</code>.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>hlsl</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-hlsl\"><span class=\"code-line\" id=\"L1\" data-line=\"1\">import cynpg<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L2\" data-line=\"2\">import cynnl<span class=\"token punctuation\">;</span></span></code></pre></div><p><code>VkNpgSession::inlineBuffers(true)</code> renvoie cinq BufferSlice courantes : descriptions d’encodage, niveaux de grille, table FP16, descriptions de couches et poids MLP FP16. Liez-les directement aux StructuredBuffer/ByteAddressBuffer correspondants. Les métadonnées donnent inputDim, encodedDim, sliceCount, numLayers et lobeCount. Aucune copie des poids n’est requise.</p>\n<p>Préparez un tableau float de <code>CYNNL_MAX_HIDDEN</code> éléments. Placez la position normalisée/bornée aux indices 0–2. Pour les presets à six entrées, placez la normale unitaire aux indices 3–5. Appelez ensuite :</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>hlsl</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-hlsl\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\"><span class=\"token comment\">// Les ressources et métadonnées sont fournies par l'hôte.</span></span><span class=\"code-line\" id=\"code-2-L2\" data-line=\"2\">CynpgMixture guide <span class=\"token operator\">=</span> <span class=\"token function\">cynpgQueryInlineFp16</span><span class=\"token punctuation\">(</span></span><span class=\"code-line\" id=\"code-2-L3\" data-line=\"3\">    inputVector<span class=\"token punctuation\">,</span> sliceCount<span class=\"token punctuation\">,</span> encodedDim<span class=\"token punctuation\">,</span> numLayers<span class=\"token punctuation\">,</span> lobeCount<span class=\"token punctuation\">,</span> kappaMax<span class=\"token punctuation\">,</span></span><span class=\"code-line\" id=\"code-2-L4\" data-line=\"4\">    slices<span class=\"token punctuation\">,</span> levels<span class=\"token punctuation\">,</span> encodingHalf<span class=\"token punctuation\">,</span> layers<span class=\"token punctuation\">,</span> weightsHalf<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"code-2-L5\" data-line=\"5\">CynpgCosineBsdf bsdf<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"code-2-L6\" data-line=\"6\">bsdf<span class=\"token punctuation\">.</span>normal <span class=\"token operator\">=</span> normal<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"code-2-L7\" data-line=\"7\">CynpgDirectionSample <span class=\"token keyword\">sample</span> <span class=\"token operator\">=</span></span><span class=\"code-line\" id=\"code-2-L8\" data-line=\"8\">    <span class=\"token function\">cynpgSampleGuidedMis</span><span class=\"token punctuation\">(</span>guide<span class=\"token punctuation\">,</span> bsdf<span class=\"token punctuation\">,</span> alpha<span class=\"token punctuation\">,</span> rng<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span></code></pre></div><p>Cet extrait représente l’opération de shading ; l’hôte déclare les liaisons de ressources et initialise le tableau d’entrée ainsi que l’état RNG uint.</p>\n<h2 id=\"sampling\">Fonctions publiques d’échantillonnage<a class=\"heading-anchor\" href=\"#/fr/shaders/sampling\" aria-label=\"Lien vers Fonctions publiques d’échantillonnage\">#</a></h2><p>Utilisez <code>cynpgSampleVmfMixture</code> pour échantillonner le guide, <code>cynpgEvalVmfMixturePdf</code> pour évaluer sa densité complète, ou <code>cynpgSampleGuidedMis&lt;T : ICynpgBsdf&gt;</code> pour un BSDF analytique continu. Un BSDF personnalisé implémente <code>sample(inout uint rng)</code> et <code>pdf(float3 direction)</code>.</p>\n<p>Gardez les tampons EMA figés pendant leur lecture par les shaders. Entraînement et destruction doivent attendre la fin de ces accès.</p>\n<h2 id=\"backends\">Choix du backend<a class=\"heading-anchor\" href=\"#/fr/shaders/backends\" aria-label=\"Lien vers Choix du backend\">#</a></h2><p>L’évaluation inline est la référence FP16 universelle. L’inférence par lots délègue le choix à CyNNL et active toujours la fusion encodage+MLP. Inspectez le backend réellement actif.</p>\n<p>L’implémentation publique CoopVec de CyNNL v0.2 est limitée à 16 sorties. CyNPG en demande 32/48 après padding ; une demande CoopVec se replie donc sur CoopMat ou FP16. L’évaluation inline à chaque rebond consomme aussi beaucoup de registres/pile. Préférez les requêtes wavefront par lots si ce coût dépasse votre budget de frame.</p>\n",
+      "text": "Importer et lier # Passez shaders/public de CyNPG et le dossier public de shaders CyNNL à slangc -I . hlsl Copier import cynpg ; import cynnl ; VkNpgSession::inlineBuffers(true) renvoie cinq BufferSlice courantes : descriptions d’encodage, niveaux de grille, table FP16, descriptions de couches et poids MLP FP16. Liez-les directement aux StructuredBuffer/ByteAddressBuffer correspondants. Les métadonnées donnent inputDim, encodedDim, sliceCount, numLayers et lobeCount. Aucune copie des poids n’est requise. Préparez un tableau float de CYNNL_MAX_HIDDEN éléments. Placez la position normalisée/bornée aux indices 0–2. Pour les presets à six entrées, placez la normale unitaire aux indices 3–5. Appelez ensuite : hlsl Copier // Les ressources et métadonnées sont fournies par l'hôte. CynpgMixture guide = cynpgQueryInlineFp16 ( inputVector , sliceCount , encodedDim , numLayers , lobeCount , kappaMax , slices , levels , encodingHalf , layers , weightsHalf ) ; CynpgCosineBsdf bsdf ; bsdf . normal = normal ; CynpgDirectionSample sample = cynpgSampleGuidedMis ( guide , bsdf , alpha , rng ) ; Cet extrait représente l’opération de shading ; l’hôte déclare les liaisons de ressources et initialise le tableau d’entrée ainsi que l’état RNG uint. Fonctions publiques d’échantillonnage # Utilisez cynpgSampleVmfMixture pour échantillonner le guide, cynpgEvalVmfMixturePdf pour évaluer sa densité complète, ou cynpgSampleGuidedMis<T : ICynpgBsdf> pour un BSDF analytique continu. Un BSDF personnalisé implémente sample(inout uint rng) et pdf(float3 direction) . Gardez les tampons EMA figés pendant leur lecture par les shaders. Entraînement et destruction doivent attendre la fin de ces accès. Choix du backend # L’évaluation inline est la référence FP16 universelle. L’inférence par lots délègue le choix à CyNNL et active toujours la fusion encodage+MLP. Inspectez le backend réellement actif. L’implémentation publique CoopVec de CyNNL v0.2 est limitée à 16 sorties. CyNPG en demande 32/48 après padding ; une demande CoopVec se replie donc sur CoopMat ou FP16. L’évaluation inline à chaque rebond consomme aussi beaucoup de registres/pile. Préférez les requêtes wavefront par lots si ce coût dépasse votre budget de frame. import cynpg; import cynnl; // Les ressources et métadonnées sont fournies par l'hôte. CynpgMixture guide = cynpgQueryInlineFp16( inputVector, sliceCount, encodedDim, numLayers, lobeCount, kappaMax, slices, levels, encodingHalf, layers, weightsHalf); CynpgCosineBsdf bsdf; bsdf.normal = normal; CynpgDirectionSample sample = cynpgSampleGuidedMis(guide, bsdf, alpha, rng);",
+      "headings": [
+        {
+          "id": "inline",
+          "text": "Importer et lier",
+          "level": 2
+        },
+        {
+          "id": "sampling",
+          "text": "Fonctions publiques d’échantillonnage",
+          "level": 2
+        },
+        {
+          "id": "backends",
+          "text": "Choix du backend",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "code-2-L1",
+        "code-2-L2",
+        "code-2-L3",
+        "code-2-L4",
+        "code-2-L5",
+        "code-2-L6",
+        "code-2-L7",
+        "code-2-L8"
+      ],
+      "searchSections": [
+        {
+          "anchor": "inline",
+          "start": 19,
+          "end": 1244
+        },
+        {
+          "anchor": "sampling",
+          "start": 1285,
+          "end": 1690
+        },
+        {
+          "anchor": "backends",
+          "start": 1710,
+          "end": 2223
+        }
+      ],
+      "languages": [
+        "hlsl"
+      ],
+      "code": "import cynpg;\nimport cynnl;\n// Les ressources et métadonnées sont fournies par l'hôte.\nCynpgMixture guide = cynpgQueryInlineFp16(\n    inputVector, sliceCount, encodedDim, numLayers, lobeCount, kappaMax,\n    slices, levels, encodingHalf, layers, weightsHalf);\nCynpgCosineBsdf bsdf;\nbsdf.normal = normal;\nCynpgDirectionSample sample =\n    cynpgSampleGuidedMis(guide, bsdf, alpha, rng);",
+      "assets": [],
+      "links": [],
+      "kind": "guide",
+      "revision": "527ff6b08fc3"
+    },
+    {
+      "id": "training",
+      "title": "Entraînement online",
+      "description": "Collecter les observations des rayons et mettre à jour avec Adam et EMA CyNNL.",
+      "section": "Manuel",
+      "order": 7,
+      "parent": "sampling",
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"collect\">Collecter les observations<a class=\"heading-anchor\" href=\"#/fr/training/collect\" aria-label=\"Lien vers Collecter les observations\">#</a></h2><p>Conservez un <code>TrainingSample</code> pour une direction indirecte tracée :</p>\n<table>\n<thead>\n<tr>\n<th>Champ</th>\n<th>Signification</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>query</td>\n<td>Position monde, normale unitaire et rugosité réservée</td>\n</tr>\n<tr>\n<td>direction</td>\n<td>Direction tracée unitaire</td>\n</tr>\n<tr>\n<td>generatingPdf</td>\n<td>PDF complète ayant réellement généré cette direction</td>\n</tr>\n<tr>\n<td>incidentRadiance</td>\n<td>Radiance incidente renvoyée en RGB linéaire</td>\n</tr>\n<tr>\n<td>reserved</td>\n<td>Zéro</td>\n</tr>\n</tbody></table>\n<p>Ne remplacez pas la PDF d’un échantillon issu du mélange par celle du BSDF seul. Conservez la densité au moment de l’échantillonnage. À la fin des observations de la frame, passez le lot à <code>CpuNpgSession::trainStep</code> ou enregistrez la <a href=\"#/fr/vulkan/record\">passe d’entraînement Vulkan</a>.</p>\n<p>La radiance incidente peut provenir d’un cache tel que CyNRC. L’entraînement sur des données approximatives change la proposition. Terminer les chemins de rendu dans un cache approximatif constitue une décision de biais distincte pour l’estimateur de l’hôte.</p>\n<h2 id=\"objective\">KL pondérée et pseudo-cibles<a class=\"heading-anchor\" href=\"#/fr/training/objective\" aria-label=\"Lien vers KL pondérée et pseudo-cibles\">#</a></h2><p>Le poids d’observation est une luminance divisée par sa PDF génératrice, puis bornée. La perte est <code>-w*log(qGuide+epsilon)</code>. Responsabilités et gradients analytiques utilisent log-sum-exp stable. Normalisation des directions, transformations de concentration et gardes sont différentiées de façon cohérente.</p>\n<p>La dérivée L2 de CyNNL vaut <code>2*(prediction-target)/(N*D)</code>, D incluant les sorties paddées. CyNPG écrit donc :</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>text</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-text\"><span class=\"code-line\" id=\"L1\" data-line=\"1\">target = prediction - (D/2)*clippedKlGradient</span></code></pre></div><p>Le gradient réseau obtenu est le gradient KL moyen du lot. Les cibles des sorties paddées valent leurs prédictions. Le CPU utilise les prédictions des poids maîtres FP32 ; le GPU réutilise les shaders forward d’entraînement CyNNL, y compris les arrondis d’activation CoopMat.</p>\n<h2 id=\"update\">Mettre à jour et inspecter<a class=\"heading-anchor\" href=\"#/fr/training/update\" aria-label=\"Lien vers Mettre à jour et inspecter\">#</a></h2><p>Adam et EMA appartiennent à CyNNL ; CyNPG ne réimplémente ni optimiseur ni réseau. <code>TrainStats</code> fournit KL moyenne avant mise à jour, poids moyen et pseudo-L2. La pseudo-L2 est une quantité d’adaptation, pas l’objectif directionnel lui-même.</p>\n<p>Séparez capacités d’entraînement et d’inférence. Bornez uniquement les poids/gradients d’apprentissage, jamais l’estimateur de rendu. L’EMA convient aux requêtes de rendu ; l’entraînement construit ses cibles à partir des prédictions maîtres.</p>\n",
+      "text": "Collecter les observations # Conservez un TrainingSample pour une direction indirecte tracée : Champ Signification query Position monde, normale unitaire et rugosité réservée direction Direction tracée unitaire generatingPdf PDF complète ayant réellement généré cette direction incidentRadiance Radiance incidente renvoyée en RGB linéaire reserved Zéro Ne remplacez pas la PDF d’un échantillon issu du mélange par celle du BSDF seul. Conservez la densité au moment de l’échantillonnage. À la fin des observations de la frame, passez le lot à CpuNpgSession::trainStep ou enregistrez la passe d’entraînement Vulkan . La radiance incidente peut provenir d’un cache tel que CyNRC. L’entraînement sur des données approximatives change la proposition. Terminer les chemins de rendu dans un cache approximatif constitue une décision de biais distincte pour l’estimateur de l’hôte. KL pondérée et pseudo-cibles # Le poids d’observation est une luminance divisée par sa PDF génératrice, puis bornée. La perte est -w*log(qGuide+epsilon) . Responsabilités et gradients analytiques utilisent log-sum-exp stable. Normalisation des directions, transformations de concentration et gardes sont différentiées de façon cohérente. La dérivée L2 de CyNNL vaut 2*(prediction-target)/(N*D) , D incluant les sorties paddées. CyNPG écrit donc : text Copier target = prediction - (D/2)*clippedKlGradient Le gradient réseau obtenu est le gradient KL moyen du lot. Les cibles des sorties paddées valent leurs prédictions. Le CPU utilise les prédictions des poids maîtres FP32 ; le GPU réutilise les shaders forward d’entraînement CyNNL, y compris les arrondis d’activation CoopMat. Mettre à jour et inspecter # Adam et EMA appartiennent à CyNNL ; CyNPG ne réimplémente ni optimiseur ni réseau. TrainStats fournit KL moyenne avant mise à jour, poids moyen et pseudo-L2. La pseudo-L2 est une quantité d’adaptation, pas l’objectif directionnel lui-même. Séparez capacités d’entraînement et d’inférence. Bornez uniquement les poids/gradients d’apprentissage, jamais l’estimateur de rendu. L’EMA convient aux requêtes de rendu ; l’entraînement construit ses cibles à partir des prédictions maîtres. target = prediction - (D/2)*clippedKlGradient",
+      "headings": [
+        {
+          "id": "collect",
+          "text": "Collecter les observations",
+          "level": 2
+        },
+        {
+          "id": "objective",
+          "text": "KL pondérée et pseudo-cibles",
+          "level": 2
+        },
+        {
+          "id": "update",
+          "text": "Mettre à jour et inspecter",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1"
+      ],
+      "searchSections": [
+        {
+          "anchor": "collect",
+          "start": 29,
+          "end": 873
+        },
+        {
+          "anchor": "objective",
+          "start": 905,
+          "end": 1654
+        },
+        {
+          "anchor": "update",
+          "start": 1684,
+          "end": 2166
+        }
+      ],
+      "languages": [
+        "text"
+      ],
+      "code": "target = prediction - (D/2)*clippedKlGradient",
+      "assets": [],
+      "links": [
+        "#/fr/vulkan/record"
+      ],
+      "kind": "guide",
+      "revision": "b1d8d1189877"
+    },
+    {
+      "id": "vulkan",
+      "title": "Enregistrement Vulkan",
+      "description": "Enregistrer le guidage dans le périphérique et les commandes de l’hôte.",
+      "section": "Manuel",
+      "order": 4,
+      "parent": "overview",
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"ownership\">L’hôte possède le périphérique<a class=\"heading-anchor\" href=\"#/fr/vulkan/ownership\" aria-label=\"Lien vers L’hôte possède le périphérique\">#</a></h2><p>Incluez <code>&lt;cynpg/vk/session.hpp&gt;</code> et liez <code>cynpg::vk</code>. Injectez un <code>VkContext</code> CyNNL qui encapsule le périphérique Vulkan 1.3 de l’hôte. L’hôte active synchronization2, les fonctionnalités de shaders/stockage 16 bits requises et, selon le backend, les matrices coopératives et sous-groupes.</p>\n<p><code>VkNpgSession</code> ne crée ni ne détruit ce périphérique. Le contexte doit survivre à la session et à tous les accès inline. Sérialisez enregistrement et exécution d’une session, qui réutilise ses zones de travail.</p>\n<h2 id=\"record\">Initialiser et enregistrer<a class=\"heading-anchor\" href=\"#/fr/vulkan/record\" aria-label=\"Lien vers Initialiser et enregistrer\">#</a></h2><p><code>create(ctx, info)</code> renvoie un Result. <code>initialize(queue, commandPool)</code> effectue un transfert synchrone explicite des poids avec les handles de l’hôte. Vérifiez chaque Status.</p>\n<p>La séquence est la suivante :</p>\n<ol>\n<li>Rendez les écritures hôte/transfert visibles au calcul.</li>\n<li>Appelez <code>recordQueryGuide(cmd, queries, lobes, count)</code> ou <code>recordQueryGuideIndirect(cmd, queries, lobes, counter, maxCount)</code>.</li>\n<li>Tracez les rayons avec les lobes renvoyés et leur PDF de mélange complète.</li>\n<li>Appelez <code>recordTrainStep(cmd, samples, count)</code> ou sa surcharge à compteur GPU.</li>\n<li>Soumettez et attendez la fence dans l’hôte.</li>\n<li>Appelez <code>resetRecordingResources()</code> après cette fence.</li>\n</ol>\n<p>Le compteur GPU contient un uint32 et est borné au maximum déclaré. Les offsets des slices respectent l’alignement de stockage. Les allocations couvrent le maximum d’échantillons. Un maxCount indirect nul sélectionne la capacité configurée.</p>\n<h2 id=\"synchronization\">Synchronisation et limites<a class=\"heading-anchor\" href=\"#/fr/vulkan/synchronization\" aria-label=\"Lien vers Synchronisation et limites\">#</a></h2><p>La session enregistre les dépendances de calcul avec <code>vkCmdPipelineBarrier2</code>. Transferts de propriété entre files, sémaphores, écritures hôte et consommateurs hors calcul restent à la charge de l’hôte. Limitez l’enregistrement à 64 opérations de requête/entraînement avant fence terminée et réinitialisation des ressources. Ne réinitialisez pas des descripteurs encore utilisés.</p>\n<p><code>network()</code> expose l’inspection en lecture seule du backend et des capacités. <code>inlineBuffers()</code> expose les slices EMA courantes. <code>downloadToCpu(queue,pool,cpuNetwork)</code> est un transfert synchrone explicite.</p>\n<p>Un lot indirect vide fait tout de même avancer Adam/EMA CyNNL avec zéro nouveau gradient et décroissance du momentum. Évitez les lots connus vides dans l’hôte quand c’est possible. Un appel CyNPG direct de compte nul n’enregistre aucun travail.</p>\n",
+      "text": "L’hôte possède le périphérique # Incluez <cynpg/vk/session.hpp> et liez cynpg::vk . Injectez un VkContext CyNNL qui encapsule le périphérique Vulkan 1.3 de l’hôte. L’hôte active synchronization2, les fonctionnalités de shaders/stockage 16 bits requises et, selon le backend, les matrices coopératives et sous-groupes. VkNpgSession ne crée ni ne détruit ce périphérique. Le contexte doit survivre à la session et à tous les accès inline. Sérialisez enregistrement et exécution d’une session, qui réutilise ses zones de travail. Initialiser et enregistrer # create(ctx, info) renvoie un Result. initialize(queue, commandPool) effectue un transfert synchrone explicite des poids avec les handles de l’hôte. Vérifiez chaque Status. La séquence est la suivante : Rendez les écritures hôte/transfert visibles au calcul. Appelez recordQueryGuide(cmd, queries, lobes, count) ou recordQueryGuideIndirect(cmd, queries, lobes, counter, maxCount) . Tracez les rayons avec les lobes renvoyés et leur PDF de mélange complète. Appelez recordTrainStep(cmd, samples, count) ou sa surcharge à compteur GPU. Soumettez et attendez la fence dans l’hôte. Appelez resetRecordingResources() après cette fence. Le compteur GPU contient un uint32 et est borné au maximum déclaré. Les offsets des slices respectent l’alignement de stockage. Les allocations couvrent le maximum d’échantillons. Un maxCount indirect nul sélectionne la capacité configurée. Synchronisation et limites # La session enregistre les dépendances de calcul avec vkCmdPipelineBarrier2 . Transferts de propriété entre files, sémaphores, écritures hôte et consommateurs hors calcul restent à la charge de l’hôte. Limitez l’enregistrement à 64 opérations de requête/entraînement avant fence terminée et réinitialisation des ressources. Ne réinitialisez pas des descripteurs encore utilisés. network() expose l’inspection en lecture seule du backend et des capacités. inlineBuffers() expose les slices EMA courantes. downloadToCpu(queue,pool,cpuNetwork) est un transfert synchrone explicite. Un lot indirect vide fait tout de même avancer Adam/EMA CyNNL avec zéro nouveau gradient et décroissance du momentum. Évitez les lots connus vides dans l’hôte quand c’est possible. Un appel CyNPG direct de compte nul n’enregistre aucun travail.",
+      "headings": [
+        {
+          "id": "ownership",
+          "text": "L’hôte possède le périphérique",
+          "level": 2
+        },
+        {
+          "id": "record",
+          "text": "Initialiser et enregistrer",
+          "level": 2
+        },
+        {
+          "id": "synchronization",
+          "text": "Synchronisation et limites",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "searchSections": [
+        {
+          "anchor": "ownership",
+          "start": 33,
+          "end": 526
+        },
+        {
+          "anchor": "record",
+          "start": 556,
+          "end": 1426
+        },
+        {
+          "anchor": "synchronization",
+          "start": 1456,
+          "end": 2278
+        }
+      ],
+      "languages": [],
+      "code": "",
+      "assets": [],
+      "links": [],
+      "kind": "guide",
+      "revision": "3fd52b5cd969"
+    }
+  ]
+}
