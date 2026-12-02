@@ -1,5 +1,7 @@
 name: CyNPG CI
 on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
 jobs:
   documentation:
     name: CyDoc 0.2.0 (English and French)
@@ -40,6 +42,8 @@ jobs:
           repository: MrMybal/CyNNL
           ref: e88089a84128bd4e9cea745d92d8e41def14fdcd
           path: CyNNL
+          token: ${{ secrets.CYNNL_READ_TOKEN || github.token }}
+          persist-credentials: false
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       - name: Configure without Vulkan or Slang
@@ -63,6 +67,8 @@ jobs:
           repository: MrMybal/CyNNL
           ref: e88089a84128bd4e9cea745d92d8e41def14fdcd
           path: CyNNL
+          token: ${{ secrets.CYNNL_READ_TOKEN || github.token }}
+          persist-credentials: false
       - name: Install software Vulkan
         run: sudo apt-get update && sudo apt-get install -y ninja-build mesa-vulkan-drivers libvulkan-dev vulkan-tools
       - name: Select Lavapipe
