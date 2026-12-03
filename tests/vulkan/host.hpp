@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <cynnl/vk/buffer.hpp>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>

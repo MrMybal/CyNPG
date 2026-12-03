@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include "door_prepare.hpp"
-#include "door_render.hpp"
+#include "door_prepare_spv.hpp"
+#include "door_render_spv.hpp"
 #include "pass.hpp"
 #include <cynpg/core/scene.hpp>
 #include <cynpg/vk/session.hpp>
@@ -13,16 +13,17 @@ struct DoorPC {
     uint32_t analyticLight;
     Vec3 emission;
     uint32_t previousSpp;
-    uint32_t inputDim, encodedDim, sliceCount, numLayers, allBounces, pad2, pad3, pad4;
+    float kmax;
+    uint32_t allBounces, pad2, pad3;
 };
-static_assert(sizeof(DoorPC) == 96);
+static_assert(sizeof(DoorPC) == 80);
 class DoorRunner {
   public:
     const cynnl::vk::VkContext& ctx;
     cynnl::vk::GpuBuffer queries, lobes, image, samples, count;
     ComputePass prepare, render;
     uint32_t width, height, capacity, lobeCount;
-    InlineBuffers inlineData{};
+    InlineBindings inlineData{};
     bool allBounces = false;
     template <class T> static T take(cynnl::Result<T> r) {
         if (!r)
@@ -47,8 +48,10 @@ class DoorRunner {
         image = alloc(uint64_t(w) * h * 16);
         samples = alloc(uint64_t(cap) * 64);
         count = alloc(16);
-        prepare = take(ComputePass::create(ctx, door_prepare, "PrepareDoor", 10, sizeof(DoorPC)));
-        render = take(ComputePass::create(ctx, door_render, "RenderDoor", 10, sizeof(DoorPC)));
+        prepare = take(ComputePass::create(ctx, cynpg::shaders::getDoorPrepareSpv(), "PrepareDoor",
+                                           11, sizeof(DoorPC)));
+        render = take(ComputePass::create(ctx, cynpg::shaders::getDoorRenderSpv(), "RenderDoor", 11,
+                                          sizeof(DoorPC)));
     }
     DoorPC pc(const scene::DoorScene& s, uint32_t spp, uint32_t seed, bool guided,
               float alpha) const {
@@ -66,16 +69,12 @@ class DoorRunner {
                 uint32_t(s.analyticLight),
                 s.emission,
                 0,
-                inlineData.inputDim,
-                inlineData.encodedDim,
-                inlineData.sliceCount,
-                inlineData.numLayers,
+                inlineData.kappaMax,
                 uint32_t(allBounces),
-                0,
                 0,
                 0};
     }
-    std::array<cynnl::vk::BufferSlice, 10> bindings() const {
+    std::array<cynnl::vk::BufferSlice, 11> bindings() const {
         auto dummy = queries.slice();
         return {queries.slice(),
                 lobes.slice(),
@@ -86,12 +85,13 @@ class DoorRunner {
                 allBounces ? inlineData.gridLevels : dummy,
                 allBounces ? inlineData.encodingHalf : dummy,
                 allBounces ? inlineData.layers : dummy,
-                allBounces ? inlineData.weightsHalf : dummy};
+                allBounces ? inlineData.weightsHalf : dummy,
+                allBounces ? inlineData.desc : dummy};
     }
     void recordPrepare(VkCommandBuffer cmd, const scene::DoorScene& scene, uint32_t seed = 1) {
         auto p = pc(scene, 1, seed, false, .5f);
         auto b = bindings();
-        must(prepare.record(cmd, b, &p, (width * height + 63) / 64));
+        must(prepare.record(cmd, b, &p, (uint64_t(width) * height + 63) / 64));
         ctx.barrierComputeToCompute(cmd);
     }
     void recordRender(VkCommandBuffer cmd, const scene::DoorScene& scene, uint32_t spp,
@@ -99,12 +99,8 @@ class DoorRunner {
         auto p = pc(scene, spp, seed, guided, alpha);
         p.previousSpp = previousSpp;
         auto b = bindings();
-        must(render.record(cmd, b, &p, (width * height + 63) / 64));
+        must(render.record(cmd, b, &p, (uint64_t(width) * height + 63) / 64));
         ctx.barrierComputeToCompute(cmd);
-    }
-    void reset() {
-        must(prepare.reset());
-        must(render.reset());
     }
     scene::Image reference(VkQueue queue, VkCommandPool pool, const scene::DoorScene& scene,
                            uint32_t spp, uint32_t seed) {
@@ -117,7 +113,6 @@ class DoorRunner {
                     recordPrepare(cmd, scene);
                 recordRender(cmd, scene, batch, seed + done * 6271u, false, .5f, done);
             }));
-            reset();
             done += batch;
         }
         return download(queue, pool);

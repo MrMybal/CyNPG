@@ -45,7 +45,7 @@ The sample contains a unit direction, the combined generating PDF and a strategy
 |---|---|
 | `create(config)` | Validates configuration and creates the CyNNL network |
 | `queryGuide(queries, output, useEma=true)` | Equal-size spans; writes one mixture per query |
-| `trainStep(samples)` | Returns mean KL, mean training weight, pseudo-L2 and sample count |
+| `trainStep(samples)` | Returns mean KL, mean training weight and sample count |
 | `config()`, `network()` | Read-only configuration and CyNNL inspection |
 
 Empty batches are accepted. Invalid query values, non-unit training directions and nonpositive generating PDFs are rejected. The output span must exactly match query count and respect the configured capacity. See [training](doc:training#collect) for complete observation records.

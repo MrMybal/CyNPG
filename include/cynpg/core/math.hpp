@@ -103,10 +103,12 @@ struct KlResult {
 };
 KlResult computeKlGradient(std::span<const float> raw, uint32_t count, Vec3 direction,
                            double weight, double epsilon = 1e-12, double kappaMax = 500);
-// D/2 compensates CyNNL's 2/(N*D) L2 gradient. Padding targets equal predictions.
-void computeKlPseudoTargets(std::span<const float> predictions, uint32_t count, Vec3 direction,
-                            double weight, std::span<float> targets, float gradientClip = 10,
-                            float epsilon = 1e-12f, float kappaMax = 500);
+// Per-sample dKL/dOutput, clipped componentwise to [-gradientClip, gradientClip], for CyNNL's split
+// training API (trainStepFromOutputGrad / recordTrainBackward). The sessions scale the batch by 1/N,
+// so the network receives the batch-mean KL gradient. Padding outputs get 0. Returns the KL loss.
+double computeKlOutputGradient(std::span<const float> predictions, uint32_t count, Vec3 direction,
+                               double weight, std::span<float> gradient, float gradientClip = 10,
+                               float epsilon = 1e-12f, float kappaMax = 500);
 double trainingWeight(Vec3 incidentRadiance, float generatingPdf, float maxWeight = 100,
                       float epsilon = 1e-12f);
 struct GradientCheck {

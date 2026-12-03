@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: MrMybal/CyNNL
-          ref: e88089a84128bd4e9cea745d92d8e41def14fdcd
+          ref: 48208809c274b5b555663325e891bd58ecf72580 # CyNNL 0.3.0 (must be pushed to GitHub)
           path: CyNNL
           token: ${{ secrets.CYNNL_READ_TOKEN || github.token }}
           persist-credentials: false
@@ -65,7 +65,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: MrMybal/CyNNL
-          ref: e88089a84128bd4e9cea745d92d8e41def14fdcd
+          ref: 48208809c274b5b555663325e891bd58ecf72580 # CyNNL 0.3.0 (must be pushed to GitHub)
           path: CyNNL
           token: ${{ secrets.CYNNL_READ_TOKEN || github.token }}
           persist-credentials: false

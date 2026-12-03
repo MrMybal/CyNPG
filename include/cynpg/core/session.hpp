@@ -36,7 +36,6 @@ static_assert(offsetof(GuideQuery, normal) == 16 && offsetof(TrainingSample, dir
               offsetof(TrainingSample, incidentRadiance) == 48);
 struct TrainStats {
     double meanKl = 0, meanWeight = 0;
-    float pseudoL2 = 0;
     uint32_t samples = 0;
 };
 cynnl::Status validateConfig(const NpgConfig& config);
@@ -57,6 +56,6 @@ class CpuNpgSession {
   private:
     NpgConfig config_{};
     cynnl::CpuNetwork network_;
-    std::vector<float> inputs_, predictions_, targets_;
+    std::vector<float> inputs_, predictions_, gradients_;
 };
 } // namespace cynpg

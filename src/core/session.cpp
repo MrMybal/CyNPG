@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
+#include <cynnl/version.hpp>
 #include <cynpg/core/session.hpp>
 #include <stdexcept>
+
+static_assert(CYNNL_VERSION >= 300 && CYNNL_VERSION < 400,
+              "CyNPG targets the CyNNL 0.3 API (split training, inline contract)");
 
 namespace cynpg {
 namespace {
@@ -51,7 +55,8 @@ cynnl::NetworkConfig makeNetworkConfig(const NpgConfig& c) {
     n.mlp.hiddenLayers = c.preset == Preset::Ultra ? 3 : 2;
     n.mlp.outputDim = c.outputDim();
     n.mlp.outputActivation = cynnl::Activation::None;
-    n.loss = cynnl::LossType::L2;
+    // dL/dOutput is computed by CyNPG (KL of the vMF mixture) and fed to CyNNL's split training API.
+    n.loss = cynnl::LossType::External;
     n.optimizer.learningRate = c.learningRate;
     n.optimizer.encodingLearningRate = c.learningRate;
     n.optimizer.epsilon = 1e-8f;
@@ -147,29 +152,35 @@ cynnl::Result<TrainStats> CpuNpgSession::trainStep(std::span<const TrainingSampl
     stats.samples = uint32_t(samples.size());
     if (samples.empty())
         return stats;
-    const uint32_t d = network_.inputDim(), od = network_.outputDim();
-    inputs_.resize(samples.size() * d);
-    predictions_.resize(samples.size() * od);
-    targets_.resize(samples.size() * od);
-    for (size_t i = 0; i < samples.size(); ++i)
-        encodeQuery(config_, samples[i].query, std::span<float>(inputs_).subspan(i * d, d));
-    network_.infer(inputs_, predictions_, uint32_t(samples.size()), false);
-    for (size_t i = 0; i < samples.size(); ++i) {
+    const uint32_t n = uint32_t(samples.size()), d = network_.inputDim(),
+                   od = network_.outputDim();
+    inputs_.resize(size_t(n) * d);
+    predictions_.resize(size_t(n) * od);
+    gradients_.resize(size_t(n) * od);
+    for (uint32_t i = 0; i < n; ++i)
+        encodeQuery(config_, samples[i].query, std::span<float>(inputs_).subspan(size_t(i) * d, d));
+    network_.infer(inputs_, predictions_, n, false);
+    for (float x : predictions_)
+        if (!std::isfinite(x))
+            return cynnl::Status::error(cynnl::StatusCode::OutOfRange,
+                                        "non-finite network prediction: training step skipped");
+    for (uint32_t i = 0; i < n; ++i) {
         const auto& s = samples[i];
         const double w =
             trainingWeight(s.incidentRadiance, s.generatingPdf, config_.maxTrainingWeight);
-        const auto pred = std::span<const float>(predictions_).subspan(i * od, od);
         stats.meanWeight += w;
-        stats.meanKl +=
-            computeKlGradient(pred, config_.lobeCount(), s.direction, w, 1e-12, config_.kappaMax)
-                .loss;
-        computeKlPseudoTargets(pred, config_.lobeCount(), s.direction, w,
-                               std::span<float>(targets_).subspan(i * od, od), config_.gradientClip,
-                               1e-12f, config_.kappaMax);
+        stats.meanKl += computeKlOutputGradient(
+            std::span<const float>(predictions_).subspan(size_t(i) * od, od), config_.lobeCount(),
+            s.direction, w, std::span<float>(gradients_).subspan(size_t(i) * od, od),
+            config_.gradientClip, 1e-12f, config_.kappaMax);
     }
-    stats.meanKl /= samples.size();
-    stats.meanWeight /= samples.size();
-    stats.pseudoL2 = network_.trainStep(inputs_, targets_, uint32_t(samples.size()));
+    stats.meanKl /= n;
+    stats.meanWeight /= n;
+    // Batch mean: the gradient applied to the outputs is exactly gradients_ * (1/n).
+    auto applied = network_.trainStepFromOutputGrad(inputs_, gradients_, n, 0, 1.f / float(n),
+                                                    float(stats.meanKl));
+    if (!applied)
+        return applied.status();
     return stats;
 }
 } // namespace cynpg

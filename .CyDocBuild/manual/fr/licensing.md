@@ -15,7 +15,7 @@ CyNPG utilise la licence MIT. CyNNL demeure une dépendance MIT externe et fourn
 | Composant | Conditions | Périmètre |
 |---|---|---|
 | CyNPG | MIT | Guidage C++/Slang et benchmark |
-| CyNNL v0.2 | MIT | Encodages neuronaux, inférence, entraînement et EMA |
+| CyNNL 0.3 | MIT | Encodages neuronaux, inférence, entraînement et EMA |
 | volk | MIT | Chargeur Vulkan optionnel |
 | Vulkan-Headers | MIT OU Apache-2.0 | En-têtes Vulkan optionnels ; choix MIT disponible |
 | Slang | MIT et notices des composants | Compilateur de génération, non lié à CyNPG |

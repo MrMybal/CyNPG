@@ -69,10 +69,10 @@ public float3 cynpgDoorPrimary(CynpgDoor s,CynpgQuery q,CynpgMixture m,bool guid
 }
 
 // Whole-path validation mode: the first guide is batched, subsequent guides
-// read the exact same live EMA buffers inline. One independently selected
+// read the exact same live EMA buffers inline (CyNNL 0.3 inline contract). One independently selected
 // vertex per path supplies an incident-radiance training observation.
 public float3 cynpgDoorFullPath(CynpgDoor scene,CynpgQuery primary,CynpgMixture first,
-    bool guided,float alpha,uint selectedDepth,uint inputDim,uint sliceCount,uint encodedDim,uint numLayers,uint lobeCount,
+    bool guided,float alpha,uint selectedDepth,CynnlInlineEvalDesc desc,uint lobeCount,float kmax,
     StructuredBuffer<CynnlEncodingSliceDesc> slices,StructuredBuffer<CynnlGridLevelDesc> levels,
     ByteAddressBuffer encHalf,StructuredBuffer<CynnlLayerDesc> layers,ByteAddressBuffer weights,
     inout uint rng,out CynpgTrainingSample training) {
@@ -91,8 +91,8 @@ public float3 cynpgDoorFullPath(CynpgDoor scene,CynpgQuery primary,CynpgMixture 
         if(guided&&depth>0) {
             float inputVector[CYNNL_MAX_HIDDEN];float3 pos=saturate((h.position-float3(-2,0,-1))/float3(4,2,2));
             inputVector[0]=pos.x;inputVector[1]=pos.y;inputVector[2]=pos.z;
-            if(inputDim==6){inputVector[3]=h.normal.x;inputVector[4]=h.normal.y;inputVector[5]=h.normal.z;}
-            m=cynpgQueryInlineFp16(inputVector,sliceCount,encodedDim,numLayers,lobeCount,500,slices,levels,encHalf,layers,weights);
+            if(desc.inputDim==6){inputVector[3]=h.normal.x;inputVector[4]=h.normal.y;inputVector[5]=h.normal.z;}
+            m=cynpgQueryInlineFp16(desc,lobeCount,kmax,inputVector,slices,levels,encHalf,layers,weights);
         }
         float3 direct=cynpgDoorDirect(scene,h,m,guided,alpha,rng);radiance+=throughput*direct;
         if(selected)training.incidentRadiance+=trainThroughput*direct;

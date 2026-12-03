@@ -3,16 +3,16 @@ module cynpg;
 __exported import cynpg_math;
 import cynnl;
 
-// Bind live EMA BufferSlices from VkNpgSession::inlineBuffers(), without copying.
-// Universal FP16 path. Batched dispatches delegate backend selection to CyNNL.
+// Inline guide query on the CyNNL 0.3 inline contract (cynnl_inline_eval): bind the descriptor and the
+// five FP16 buffers returned by VkNpgSession::inlineBindings() (InlinePath::Fp16 order), without copying.
+// Dimensions, per-network strides and activation parameters all come from `desc`, so they always match
+// the batched path. Universal FP16 evaluator; batched dispatches delegate backend selection to CyNNL.
 public CynpgMixture cynpgQueryInlineFp16(
-    float inputVector[CYNNL_MAX_HIDDEN],uint sliceCount,uint encodedDim,uint numLayers,uint lobeCount,float kmax,
+    CynnlInlineEvalDesc desc,uint lobeCount,float kmax,float inputVector[CYNNL_MAX_HIDDEN],
     StructuredBuffer<CynnlEncodingSliceDesc> slices,StructuredBuffer<CynnlGridLevelDesc> levels,
     ByteAddressBuffer encodingHalf,StructuredBuffer<CynnlLayerDesc> layers,ByteAddressBuffer weightsHalf) {
     float activation[CYNNL_MAX_HIDDEN];
-    cynnlEncodeCompositeFp16(sliceCount,encodedDim,slices,levels,encodingHalf,0,inputVector,activation);
-    CynnlActivationParams ap;ap.leakyAlpha=.01;ap.softplusBeta=1;ap.safeExpMaxLog=10;
-    cynnlMlpEvalFp16(numLayers,0,layers,weightsHalf,ap,activation);
-    float raw[48];for(uint j=0;j<5*lobeCount;++j) raw[j]=activation[j];
+    cynnlEvalInlineFp16(desc,0,slices,levels,encodingHalf,layers,weightsHalf,inputVector,activation);
+    float raw[48];for(uint j=0;j<48;++j) raw[j]=j<5*lobeCount?activation[j]:0;
     return cynpgDecodeVmf(raw,lobeCount,kmax);
 }

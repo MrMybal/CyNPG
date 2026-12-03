@@ -74,7 +74,6 @@ void throughput(Host& host, const std::filesystem::path& dump, uint32_t override
                                                        runner.samples.handle(), 1, &cp);
                     host.ctx().barrierTransferToCompute(cmd);
                 });
-                runner.reset();
                 auto profiler = take(cynnl::vk::VkTimestampProfiler::create(host.ctx(), 4));
                 std::vector<double> qm, tm;
                 for (int run = 0; run < 8; ++run) {
@@ -94,7 +93,6 @@ void throughput(Host& host, const std::filesystem::path& dump, uint32_t override
                         qm.push_back(profiler.ticksToMs(ticks[0], ticks[1]));
                         tm.push_back(profiler.ticksToMs(ticks[1], ticks[2]));
                     }
-                    must(session.resetRecordingResources());
                 }
                 const auto active = session.network().activeInferBackend(),
                            tr = session.network().activeTrainBackend();
@@ -198,14 +196,13 @@ int vulkanBenchmark(int argc, char** argv) {
                   << " infer=" << backend(session.network().activeInferBackend())
                   << " train=" << backend(session.network().activeTrainBackend()) << '\n';
         DoorRunner runner(host.ctx(), size, size, c.maxTrainBatchSize, c.lobeCount());
-        runner.inlineData = session.inlineBuffers();
+        runner.inlineData = session.inlineBindings();
         runner.allBounces = !firstOnly;
         scene::DoorScene door;
         door.analyticLight = analyticLight;
         auto gt = runner.reference(host.queue(), host.pool(), door, gtSpp, 9041);
         host.submit([&](VkCommandBuffer cmd) { runner.recordRender(cmd, door, 4, 71, false); });
         auto base = runner.download(host.queue(), host.pool());
-        runner.reset();
         if (!dump.empty()) {
             scene::writePpm(dump / "gt.ppm", gt);
             scene::writePpm(dump / "bsdf_4spp.ppm", base);
@@ -239,7 +236,6 @@ int vulkanBenchmark(int argc, char** argv) {
                 host.submit(
                     [&](VkCommandBuffer cmd) { runner.recordRender(cmd, door, 4, 71, false); });
                 base = runner.download(host.queue(), host.pool());
-                runner.reset();
                 if (!dump.empty())
                     scene::writePpm(dump / "gt_dynamic.ppm", gt);
             }
@@ -279,8 +275,6 @@ int vulkanBenchmark(int argc, char** argv) {
                 scene::writePpm(dump / "guided_4spp_f30.ppm", image);
             if (!dump.empty() && frame == 45)
                 scene::writePpm(dump / "guided_dynamic_f45.ppm", image);
-            must(session.resetRecordingResources());
-            runner.reset();
         }
         if (!dump.empty()) {
             auto staging = host.buffer(runner.lobes.size());

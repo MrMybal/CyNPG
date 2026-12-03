@@ -25,14 +25,14 @@ La séquence est la suivante :
 3. Tracez les rayons avec les lobes renvoyés et leur PDF de mélange complète.
 4. Appelez `recordTrainStep(cmd, samples, count)` ou sa surcharge à compteur GPU.
 5. Soumettez et attendez la fence dans l’hôte.
-6. Appelez `resetRecordingResources()` après cette fence.
+6. Seulement avec `VkNpgCreateInfo::maxFramesInFlight > 0` : appelez `beginFrame(slot)` une fois par frame, après la fin de la frame qui utilisait ce slot.
 
 Le compteur GPU contient un uint32 et est borné au maximum déclaré. Les offsets des slices respectent l’alignement de stockage. Les allocations couvrent le maximum d’échantillons. Un maxCount indirect nul sélectionne la capacité configurée.
 
 ## Synchronisation et limites {#synchronization}
 
-La session enregistre les dépendances de calcul avec `vkCmdPipelineBarrier2`. Transferts de propriété entre files, sémaphores, écritures hôte et consommateurs hors calcul restent à la charge de l’hôte. Limitez l’enregistrement à 64 opérations de requête/entraînement avant fence terminée et réinitialisation des ressources. Ne réinitialisez pas des descripteurs encore utilisés.
+La session enregistre les dépendances de calcul avec `vkCmdPipelineBarrier2`. Transferts de propriété entre files, sémaphores, écritures hôte et consommateurs hors calcul restent à la charge de l’hôte. Chaque appel d’enregistrement renvoie un Status et n’enregistre rien si ses arguments sont invalides. Les descripteurs utilisent VK_KHR_push_descriptor quand le périphérique l’active ; sinon les arènes de descripteurs CyNNL sont recyclées implicitement, ou par frame avec `maxFramesInFlight` et `beginFrame`. `VkNpgCreateInfo::pipelineCache` sert à toutes les pipelines CyNPG et CyNNL.
 
-`network()` expose l’inspection en lecture seule du backend et des capacités. `inlineBuffers()` expose les slices EMA courantes. `downloadToCpu(queue,pool,cpuNetwork)` est un transfert synchrone explicite.
+`network()` expose l’inspection en lecture seule du backend et des capacités. `inlineBindings()` expose le descripteur inline et les slices EMA courantes. `readStepCount(queue,pool)` renvoie le nombre de pas d’optimiseur réellement appliqués. `downloadToCpu(queue,pool,cpuNetwork)` est un transfert synchrone explicite.
 
-Un lot indirect vide fait tout de même avancer Adam/EMA CyNNL avec zéro nouveau gradient et décroissance du momentum. Évitez les lots connus vides dans l’hôte quand c’est possible. Un appel CyNPG direct de compte nul n’enregistre aucun travail.
+L’entraînement utilise l’API en deux temps de CyNNL : forward en précision d’entraînement, gradient KL en sortie, puis backward avec Adam et EMA. Un pas sans échantillon ou aux gradients non finis est sauté sur GPU : poids, moments Adam, EMA et compteur de pas ne changent pas, donc aucune garde hôte n’est nécessaire pour les lots indirects. Un appel CyNPG direct de compte nul n’enregistre aucun travail.

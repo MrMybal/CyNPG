@@ -1,5 +1,5 @@
 add_executable(cynpg-tests-vulkan main.cpp host.cpp)
-set_property(SOURCE main.cpp APPEND PROPERTY OBJECT_DEPENDS "${CYNPG_SHADER_DIR}/math_parity.hpp;${CYNPG_SHADER_DIR}/inline_parity.hpp;${CYNPG_SHADER_DIR}/door_prepare.hpp;${CYNPG_SHADER_DIR}/door_render.hpp")
+set_property(SOURCE main.cpp APPEND PROPERTY OBJECT_DEPENDS "${CYNPG_SHADER_DIR}/math_parity_spv.hpp;${CYNPG_SHADER_DIR}/inline_parity_spv.hpp;${CYNPG_SHADER_DIR}/door_prepare_spv.hpp;${CYNPG_SHADER_DIR}/door_render_spv.hpp")
 target_link_libraries(cynpg-tests-vulkan PRIVATE cynpg::vk)
 target_include_directories(cynpg-tests-vulkan PRIVATE "${PROJECT_SOURCE_DIR}/src/vk" "${CYNPG_SHADER_DIR}")
 cynpg_configure(cynpg-tests-vulkan)

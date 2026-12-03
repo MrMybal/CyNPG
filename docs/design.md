@@ -58,14 +58,15 @@ Use the series `dot(mu,w)-k/3+k^3/45` near zero to avoid cancellation.
 Use log-add-exp for q+epsilon, never a clamped PDF when computing responsibilities.
 Componentwise gradient clipping applies only to training, not gradient checks.
 
-**CyNNL v0.2 L2 convention:** source `src/core/loss.cpp` and its Slang loss use
-`2*(prediction-target)/(N*D)` (loss scaling is undone by the optimizer).
-Consequently pseudo-targets are `prediction-(D/2)*clipped_gradient`, producing
-the batch-mean KL gradient `g/N`. The simplified target `prediction-g` would
-introduce an unwanted 2/D factor. CPU predictions use master FP32 weights;
-GPU pseudo-target predictions reuse CyNNL's own training-forward shaders:
-FP32 master forward for its universal backend, or the same half activation
-caches for CoopMat, independently of EMA/fused inference.
+**CyNNL 0.3 split training:** the network uses `LossType::External`. The CPU
+session calls `CpuNetwork::trainStepFromOutputGrad(inputs, g, N, 0, 1/N)`; the
+GPU session records `recordTrainForward(Indirect)` (outputs in training precision
+from the master weights, FP32 `[N][D]` in `trainOutputsBuffer()`), the KL pass
+writing `clip(g)/N`, then `recordTrainBackward(Indirect)` with `gradScale = 1`.
+The network therefore receives the batch-mean KL gradient `g/N`, exactly what the
+0.2 pseudo-targets `prediction-(D/2)*clipped_gradient` produced through the L2
+convention `2*(prediction-target)/(N*D)` (checked by the CPU parity test).
+A sample whose prediction or gradient is not finite contributes a zero gradient.
 
 ## Sampling contract
 

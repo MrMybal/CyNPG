@@ -15,7 +15,7 @@ CyNPG uses the MIT license. CyNNL remains an external MIT dependency and supplie
 | Component | Terms | Scope |
 |---|---|---|
 | CyNPG | MIT | C++/Slang guiding and benchmark |
-| CyNNL v0.2 | MIT | Neural encoding, inference, training and EMA |
+| CyNNL 0.3 | MIT | Neural encoding, inference, training and EMA |
 | volk | MIT | Optional Vulkan loader |
 | Vulkan-Headers | MIT OR Apache-2.0 | Optional Vulkan headers; MIT option available |
 | Slang | MIT and component notices | Build-time compiler, not linked by CyNPG |

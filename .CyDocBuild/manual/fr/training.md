@@ -24,20 +24,20 @@ Ne remplacez pas la PDF d’un échantillon issu du mélange par celle du BSDF s
 
 La radiance incidente peut provenir d’un cache tel que CyNRC. L’entraînement sur des données approximatives change la proposition. Terminer les chemins de rendu dans un cache approximatif constitue une décision de biais distincte pour l’estimateur de l’hôte.
 
-## KL pondérée et pseudo-cibles {#objective}
+## KL pondérée et gradient de sortie {#objective}
 
 Le poids d’observation est une luminance divisée par sa PDF génératrice, puis bornée. La perte est `-w*log(qGuide+epsilon)`. Responsabilités et gradients analytiques utilisent log-sum-exp stable. Normalisation des directions, transformations de concentration et gardes sont différentiées de façon cohérente.
 
-La dérivée L2 de CyNNL vaut `2*(prediction-target)/(N*D)`, D incluant les sorties paddées. CyNPG écrit donc :
+Le réseau utilise `LossType::External` : CyNPG calcule lui-même dL/dSortie et le transmet à l’API d’entraînement en deux temps de CyNNL :
 
 ```text
-target = prediction - (D/2)*clippedKlGradient
+dL/dSortie = clip(gradientKL) / N      (sorties paddées : 0)
 ```
 
-Le gradient réseau obtenu est le gradient KL moyen du lot. Les cibles des sorties paddées valent leurs prédictions. Le CPU utilise les prédictions des poids maîtres FP32 ; le GPU réutilise les shaders forward d’entraînement CyNNL, y compris les arrondis d’activation CoopMat.
+Le gradient réseau obtenu est le gradient KL moyen du lot. La session CPU appelle `trainStepFromOutputGrad` avec `gradScale = 1/N` ; la session GPU enregistre `recordTrainForward`, la passe KL, puis `recordTrainBackward` avec `gradScale = 1`. Les deux utilisent les prédictions des poids maîtres en précision d’entraînement. Un échantillon dont la prédiction ou le gradient n’est pas fini ne contribue pas.
 
 ## Mettre à jour et inspecter {#update}
 
-Adam et EMA appartiennent à CyNNL ; CyNPG ne réimplémente ni optimiseur ni réseau. `TrainStats` fournit KL moyenne avant mise à jour, poids moyen et pseudo-L2. La pseudo-L2 est une quantité d’adaptation, pas l’objectif directionnel lui-même.
+Adam et EMA appartiennent à CyNNL ; CyNPG ne réimplémente ni optimiseur ni réseau. `TrainStats` fournit KL moyenne avant mise à jour, poids moyen et nombre d’échantillons.
 
-Séparez capacités d’entraînement et d’inférence. Bornez uniquement les poids/gradients d’apprentissage, jamais l’estimateur de rendu. L’EMA convient aux requêtes de rendu ; l’entraînement construit ses cibles à partir des prédictions maîtres.
+Séparez capacités d’entraînement et d’inférence. Bornez uniquement les poids/gradients d’apprentissage, jamais l’estimateur de rendu. L’EMA convient aux requêtes de rendu ; l’entraînement calcule son gradient à partir des prédictions maîtres.

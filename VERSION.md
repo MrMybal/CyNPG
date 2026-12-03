@@ -5,7 +5,7 @@ Source distribution. No stable/alpha/beta designation has been established.
 ## Included
 
 - C++20 CPU guiding with spherical vMF mixtures and defensive one-sample MIS.
-- Weighted KL pseudo-target training through CyNNL Adam and EMA.
+- Weighted KL training through CyNNL 0.3 split training (external dL/dOutput), Adam and EMA.
 - Non-owning Vulkan 1.3 direct/indirect recording and zero-copy inline FP16 Slang.
 - Lite, Balanced and Ultra presets, separate inference/training capacities.
 - Indirect two-room scene, moving opening, PPM exports and GPU timestamps.
@@ -13,13 +13,13 @@ Source distribution. No stable/alpha/beta designation has been established.
 
 ## Dependencies and limits
 
-The neural dependency is CyNNL v0.2; its version is independent of CyNPG 0.1.0.
-CyNNL's CoopVec path accepts at most 16 outputs, while CyNPG uses 32/48 padded
-outputs. Requests resolve to CoopMat or FP16. Inspect the active backend.
+The neural dependency is CyNNL 0.3; its version is independent of CyNPG 0.1.0.
+CoopVec inference accepts up to 64 outputs since CyNNL 0.3, so CyNPG's 32/48 padded
+outputs may run on CoopVec. Inspect the active backend.
 
 Universal inline FP16 has a high per-ray register/stack cost. Large integrated-GPU
 workloads may exceed real-time budgets. Current presets guide radiance; roughness
-is reserved metadata. Indirect zero-count training advances CyNNL's Adam/EMA.
+is reserved metadata. Zero-count or non-finite training steps are skipped on the GPU.
 
 Windows x64 is the locally exercised platform. Linux CPU/Lavapipe jobs are supplied
 in CI; ARM64 requires target validation. No binary release is included.

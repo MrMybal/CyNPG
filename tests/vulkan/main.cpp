@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT
-#include "door_prepare.hpp"
-#include "door_render.hpp"
 #include "door_runner.hpp"
 #include "host.hpp"
-#include "inline_parity.hpp"
-#include "math_parity.hpp"
+#include "inline_parity_spv.hpp"
+#include "math_parity_spv.hpp"
 #include "pass.hpp"
 #include <cstdlib>
 #include <cynpg/core/scene.hpp>
@@ -47,7 +45,8 @@ void mathTest(Host& h) {
         samples[i].incidentRadiance = {.2f, .4f, .1f};
     }
     auto rb = h.upload(raw), sb = h.upload(samples), out = h.buffer(n * (dim + 6) * 4);
-    auto pass = take(ComputePass::create(h.ctx(), math_parity, "MathParity", 3, 16));
+    auto pass =
+        take(ComputePass::create(h.ctx(), cynpg::shaders::getMathParitySpv(), "MathParity", 3, 16));
     std::array<uint32_t, 4> pc{n, k, dim, 37};
     h.submit([&](VkCommandBuffer cmd) {
         std::array<cynnl::vk::BufferSlice, 3> b{rb.slice(), sb.slice(), out.slice()};
@@ -68,12 +67,12 @@ void mathTest(Host& h) {
         double w = trainingWeight(samples[i].incidentRadiance, samples[i].generatingPdf);
         auto kl = computeKlGradient(r, k, samples[i].direction, w);
         near(values[base + 5], kl.loss, 3e-4, "GPU KL loss");
-        std::vector<float> target(dim);
-        computeKlPseudoTargets(r, k, samples[i].direction, w, target);
+        std::vector<float> gradient(dim);
+        computeKlOutputGradient(r, k, samples[i].direction, w, gradient);
         for (uint32_t j = 0; j < dim; ++j)
-            near(values[base + 6 + j], target[j], 8e-4, "GPU pseudo targets");
+            near(values[base + 6 + j], gradient[j], 3e-4, "GPU KL output gradient");
     }
-    std::cout << "PASS CPU/GPU PDF, exact samples, KL and pseudo-targets\n";
+    std::cout << "PASS CPU/GPU PDF, exact samples, KL loss and output gradient\n";
 }
 void sessionTest(Host& h, cynnl::ExecutionBackend train) {
     NpgConfig c;
@@ -120,23 +119,25 @@ void sessionTest(Host& h, cynnl::ExecutionBackend train) {
     auto clamped = h.read<VmfLobe>(ib, 128 * c.lobeCount());
     for (size_t i = 0; i < clamped.size(); ++i)
         near(clamped[i].weight, direct[i].weight, 1e-6, "GPU count clamps to capacity");
-    // Inline binds exactly the network's live EMA slices.
-    const auto b = session.inlineBuffers();
-    std::vector<float> features(q.size() * b.inputDim);
+    // Inline binds exactly the network's live EMA slices through the CyNNL 0.3 inline contract.
+    const auto b = session.inlineBindings();
+    const uint32_t inputDim = session.network().inputDim();
+    std::vector<float> features(q.size() * inputDim);
     for (size_t i = 0; i < q.size(); ++i)
-        encodeQuery(c, q[i], std::span<float>(features).subspan(i * b.inputDim, b.inputDim));
+        encodeQuery(c, q[i], std::span<float>(features).subspan(i * inputDim, inputDim));
     auto fb = h.upload(features);
-    auto inlinePass = take(ComputePass::create(h.ctx(), inline_parity, "InlineParity", 7, 32));
+    auto inlinePass = take(ComputePass::create(h.ctx(), cynpg::shaders::getInlineParitySpv(),
+                                               "InlineParity", 8, 16));
     struct IPC {
-        uint32_t count, inputDim, slices, encoded, layers, lobes;
+        uint32_t count, lobes;
         float kmax;
         uint32_t pad;
     };
-    IPC ipc{128, b.inputDim, b.sliceCount, b.encodedDim, b.numLayers, b.lobeCount, c.kappaMax, 0};
+    IPC ipc{128, b.lobeCount, b.kappaMax, 0};
     h.submit([&](VkCommandBuffer cmd) {
-        std::array<cynnl::vk::BufferSlice, 7> slices{b.slices,  b.gridLevels,  b.encodingHalf,
-                                                     b.layers,  b.weightsHalf, fb.slice(),
-                                                     ib.slice()};
+        std::array<cynnl::vk::BufferSlice, 8> slices{b.desc,   b.slices,      b.gridLevels,
+                                                     b.encodingHalf, b.layers, b.weightsHalf,
+                                                     fb.slice(), ib.slice()};
         must(inlinePass.record(cmd, slices, &ipc, 2));
     });
     auto inlined = h.read<VmfLobe>(ib, 128 * c.lobeCount());
@@ -165,31 +166,42 @@ void sessionTest(Host& h, cynnl::ExecutionBackend train) {
     auto before = cpu.mlpMasterParams();
     for (int step = 0; step < 6; ++step) {
         h.submit([&](VkCommandBuffer cmd) { must(session.recordTrainStep(cmd, tb.slice(), 64)); });
-        if (step == 0 && train == cynnl::ExecutionBackend::GpuFp16) {
-            auto staging = h.buffer(64 * c.outputDim() * 4);
+        if (step == 0) {
+            // recordTrainForward outputs (master weights, training precision) and the KL dL/dOutput
+            // against the CPU reference. CoopMat trains with FP16 activations: looser tolerance.
+            const uint32_t od = c.outputDim();
+            auto staging = h.buffer(2ull * 64 * od * 4);
             h.submit([&](VkCommandBuffer cmd) {
                 h.ctx().barrierComputeToTransfer(cmd);
-                VkBufferCopy cp{0, 0, staging.size()};
-                h.ctx().table().vkCmdCopyBuffer(cmd, session.pseudoTargetsBuffer().buffer,
-                                                staging.handle(), 1, &cp);
+                VkBufferCopy outputs{session.trainOutputsBuffer().offset, 0, 64ull * od * 4};
+                VkBufferCopy grads{session.outputGradientsBuffer().offset, 64ull * od * 4,
+                                   64ull * od * 4};
+                h.ctx().table().vkCmdCopyBuffer(cmd, session.trainOutputsBuffer().buffer,
+                                                staging.handle(), 1, &outputs);
+                h.ctx().table().vkCmdCopyBuffer(cmd, session.outputGradientsBuffer().buffer,
+                                                staging.handle(), 1, &grads);
             });
-            auto actual = h.read<float>(staging, 64 * c.outputDim());
-            std::vector<float> fp(64 * cpu.outputDim());
+            auto actual = h.read<float>(staging, 2ull * 64 * od);
+            std::vector<float> fp(64 * od);
             cpu.infer(std::span<const float>(features).first(64 * cpu.inputDim()), fp, 64, false);
+            const bool fp16 = session.network().activeTrainBackend() == cynnl::ExecutionBackend::GpuFp16;
+            const double outTol = fp16 ? 2e-4 : 3e-2, gradTol = fp16 ? 8e-4 : 5e-2;
             for (uint32_t i = 0; i < 64; ++i) {
-                std::vector<float> expected(c.outputDim());
-                computeKlPseudoTargets(
-                    std::span<const float>(fp).subspan(i * c.outputDim(), c.outputDim()),
-                    c.lobeCount(), ts[i].direction,
-                    trainingWeight(ts[i].incidentRadiance, ts[i].generatingPdf), expected,
-                    c.gradientClip);
-                for (uint32_t j = 0; j < c.outputDim(); ++j)
-                    near(actual[i * c.outputDim() + j], expected[j], 8e-4,
-                         "master-forward exact training pseudo-target");
+                std::vector<float> expected(od);
+                computeKlOutputGradient(std::span<const float>(fp).subspan(i * od, od),
+                                        c.lobeCount(), ts[i].direction,
+                                        trainingWeight(ts[i].incidentRadiance, ts[i].generatingPdf),
+                                        expected, c.gradientClip);
+                for (uint32_t j = 0; j < od; ++j) {
+                    near(actual[i * od + j], fp[i * od + j], outTol, "split forward outputs");
+                    // GPU writes the batch mean: 64 * dL/dOutput is the per-sample gradient.
+                    near(64.0 * actual[64 * od + i * od + j], expected[j], gradTol,
+                         "split KL output gradient");
+                }
             }
         }
-        must(session.resetRecordingResources());
     }
+    require(take(session.readStepCount(h.queue(), h.pool())) == 6, "six optimizer steps");
     must(session.downloadToCpu(h.queue(), h.pool(), cpu));
     bool changed = false;
     for (size_t j = 0; j < before.size(); ++j) {
@@ -200,15 +212,26 @@ void sessionTest(Host& h, cynnl::ExecutionBackend train) {
     // Oversized GPU count is clamped, zero count leaves output untouched.
     uint32_t zero = 0;
     must(count.uploadHost(&zero, 4));
+    cynnl::CpuNetwork beforeEmpty = take(makeInitialNetwork(c));
+    must(session.downloadToCpu(h.queue(), h.pool(), beforeEmpty));
     h.submit([&](VkCommandBuffer cmd) {
         h.ctx().table().vkCmdFillBuffer(cmd, ib.handle(), 0, ib.size(), 0);
         h.ctx().barrierTransferToCompute(cmd);
         must(session.recordQueryGuideIndirect(cmd, querySlice, ib.slice(), count.slice(), 128));
-        must(session.recordTrainStep(cmd, tb.slice(), count.slice(), 64));
+        for (int step = 0; step < 3; ++step)
+            must(session.recordTrainStep(cmd, tb.slice(), count.slice(), 64));
     });
     auto empty = h.read<VmfLobe>(ib, 128 * c.lobeCount());
     for (auto l : empty)
         near(l.weight, 0, 0, "zero count no output writes");
+    // CyNNL 0.3 skips empty steps on the GPU: no host guard, nothing moves.
+    require(take(session.readStepCount(h.queue(), h.pool())) == 6, "empty steps are skipped");
+    cynnl::CpuNetwork afterEmpty = take(makeInitialNetwork(c));
+    must(session.downloadToCpu(h.queue(), h.pool(), afterEmpty));
+    require(afterEmpty.mlpMasterParams() == beforeEmpty.mlpMasterParams() &&
+                afterEmpty.mlpEmaParams() == beforeEmpty.mlpEmaParams() &&
+                afterEmpty.encMasterParams() == beforeEmpty.encMasterParams(),
+            "empty steps leave weights and EMA bit-identical");
     std::cout << "PASS session direct/indirect/inline and training backend="
               << int(session.network().activeTrainBackend()) << '\n';
 }
@@ -221,7 +244,7 @@ void doorTest(Host& h) {
     auto session = take(cynpg::vk::VkNpgSession::create(h.ctx(), {c}));
     must(session.initialize(h.queue(), h.pool()));
     cynpg::vk::detail::DoorRunner runner(h.ctx(), size, size, c.maxTrainBatchSize, c.lobeCount());
-    runner.inlineData = session.inlineBuffers();
+    runner.inlineData = session.inlineBindings();
     runner.allBounces = true;
     scene::DoorScene door;
     h.submit([&](VkCommandBuffer cmd) {
@@ -229,7 +252,6 @@ void doorTest(Host& h) {
         runner.recordRender(cmd, door, 512, 901, false);
     });
     auto reference = runner.download(h.queue(), h.pool());
-    runner.reset();
     double energy = 0;
     for (auto p : reference.pixels) {
         require(finite(p), "finite GPU reference");
@@ -250,8 +272,6 @@ void doorTest(Host& h) {
         auto image = runner.download(h.queue(), h.pool());
         for (auto p : image.pixels)
             require(finite(p), "finite online/dynamic door image");
-        must(session.resetRecordingResources());
-        runner.reset();
     }
     // Independent repetitions test the first-frame estimator, including null
     // below-hemisphere guide events, on the actual indirect path tracer.
@@ -263,15 +283,12 @@ void doorTest(Host& h) {
             runner.recordRender(cmd, door, 16, 1300 + r, false);
         });
         auto b = runner.download(h.queue(), h.pool());
-        runner.reset();
         h.submit([&](VkCommandBuffer cmd) {
             must(session.recordQueryGuide(cmd, runner.queries.slice(), runner.lobes.slice(),
                                           size * size));
             runner.recordRender(cmd, door, 16, 2300 + r, true);
         });
         auto g = runner.download(h.queue(), h.pool());
-        runner.reset();
-        must(session.resetRecordingResources());
         double mb = 0, mg = 0;
         for (auto p : b.pixels)
             mb += luminance(p) / b.pixels.size();
@@ -308,15 +325,13 @@ int sceneAcceptance(Host& h) {
     auto reference = runner.reference(h.queue(), h.pool(), door, 1024, 9041);
     h.submit([&](VkCommandBuffer cmd) { runner.recordRender(cmd, door, 4, 71, false); });
     auto baseline = runner.download(h.queue(), h.pool());
-    runner.reset();
     for (uint32_t frame = 1; frame <= 45; ++frame) {
         if (frame == 31) {
             door.moveDoor();
             reference = runner.reference(h.queue(), h.pool(), door, 1024, 8903);
             h.submit([&](VkCommandBuffer cmd) { runner.recordRender(cmd, door, 4, 71, false); });
             baseline = runner.download(h.queue(), h.pool());
-            runner.reset();
-        }
+            }
         h.submit([&](VkCommandBuffer cmd) {
             runner.recordPrepare(cmd, door, frame * 11 + 57);
             must(session.recordQueryGuide(cmd, runner.queries.slice(), runner.lobes.slice(),
@@ -339,8 +354,6 @@ int sceneAcceptance(Host& h) {
             if (frame == 45)
                 require(gain > 2, "dynamic scene must reconverge after 15 frames");
         }
-        must(session.resetRecordingResources());
-        runner.reset();
     }
     return 0;
 }

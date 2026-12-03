@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #include <chrono>
-#include <cynnl/core/loss.hpp>
 #include <cynpg/core/scene.hpp>
 #include <iostream>
 #include <limits>
@@ -101,15 +100,13 @@ void gradientTests() {
             require(check.passed, "KL finite differences index " +
                                       std::to_string(check.worstIndex) + " error " +
                                       std::to_string(check.maxRelativeError));
-            std::vector<float> targets(raw.size()), grad(raw.size());
+            std::vector<float> grad(raw.size());
             auto analytic = computeKlGradient(raw, k, dir, 1.3);
-            computeKlPseudoTargets(raw, k, dir, 1.3, targets, 10000);
-            cynnl::LossParams lp;
-            lp.type = cynnl::LossType::L2;
-            lp.lossScale = 1;
-            (void)cynnl::computeLossAndGrad(raw, targets, grad, 1, uint32_t(raw.size()), lp);
+            near(computeKlOutputGradient(raw, k, dir, 1.3, grad, 10000), analytic.loss,
+                 1e-9 * std::max(1.0, std::abs(analytic.loss)), "KL output gradient loss");
             for (uint32_t j = 0; j < 5 * k; ++j)
-                near(grad[j], analytic.gradient[j], 2e-5, "CyNNL pseudo-target normalization");
+                near(grad[j], analytic.gradient[j],
+                     2e-7 * std::max(1.0, std::abs(analytic.gradient[j])), "KL output gradient");
             for (size_t j = 5 * k; j < raw.size(); ++j)
                 near(grad[j], 0, 0, "padding gradient");
         }
@@ -161,6 +158,57 @@ void unbiasedTests() {
     auto fallback = decodeVmf(invalid, 4);
     near(cynpgEvalVmfMixturePdf(fallback, {1, 0, 0}), 1 / (4 * pi), 1e-8,
          "non-finite inference fallback");
+}
+// CyNNL 0.3 split training (dL/dOutput * 1/N) must reproduce the 0.2 pseudo-target L2 update
+// (targets = y - (D/2) g, CyNNL L2 gradient 2 (y - t) / (N D) = g / N).
+void splitTrainingTests() {
+    NpgConfig c;
+    c.preset = Preset::Balanced;
+    c.maxTrainBatchSize = 64;
+    auto ext = makeInitialNetwork(c);
+    require(bool(ext), "initial network");
+    auto split = std::move(ext).value();
+    require(split.config().loss == cynnl::LossType::External, "external loss");
+    auto l2cfg = makeNetworkConfig(c);
+    l2cfg.loss = cynnl::LossType::L2;
+    auto l2 = cynnl::CpuNetwork::create(l2cfg);
+    require(bool(l2), "L2 network");
+    auto legacy = std::move(l2).value();
+    legacy.mlpMasterParams() = split.mlpMasterParams();
+    legacy.mlpEmaParams() = split.mlpEmaParams();
+    legacy.encMasterParams() = split.encMasterParams();
+    legacy.encEmaParams() = split.encEmaParams();
+    legacy.syncDerivedWeights();
+    const auto initial = split.mlpMasterParams();
+    constexpr uint32_t n = 64;
+    const uint32_t d = split.inputDim(), od = split.outputDim();
+    Rng rng(77);
+    std::vector<float> inputs(n * d), pred(n * od), grad(n * od), targets(n * od);
+    for (auto& x : inputs)
+        x = rng.uniform();
+    split.infer(inputs, pred, n, false);
+    for (uint32_t i = 0; i < n; ++i) {
+        auto dir = normalize({rng.uniform() - .5f, rng.uniform() - .5f, rng.uniform() - .5f});
+        auto p = std::span<const float>(pred).subspan(i * od, od);
+        auto g = std::span<float>(grad).subspan(i * od, od);
+        computeKlOutputGradient(p, c.lobeCount(), dir, .2 + rng.uniform(), g, c.gradientClip);
+        for (uint32_t j = 0; j < od; ++j)
+            targets[i * od + j] = p[j] - .5f * float(od) * g[j];
+    }
+    // One step: the equivalence holds for the predictions the targets were built from.
+    require(bool(split.trainStepFromOutputGrad(inputs, grad, n, 0, 1.f / n)), "split step");
+    require(bool(legacy.tryTrainStep(inputs, targets, n)), "legacy L2 step");
+    const auto& a = split.mlpMasterParams();
+    const auto& b = legacy.mlpMasterParams();
+    double worst = 0;
+    bool changed = false;
+    for (size_t j = 0; j < a.size(); ++j) {
+        worst = std::max(worst, std::abs(double(a[j]) - b[j]) / std::max(1.0, std::abs(double(b[j]))));
+        changed = changed || a[j] != initial[j];
+    }
+    std::cout << "  split vs pseudo-target L2 max relative weight difference: " << worst << "\n";
+    require(changed, "split training changes the weights");
+    require(worst < 5e-5, "split training matches the 0.2 pseudo-target update");
 }
 void sessionTests() {
     NpgConfig c;
@@ -261,9 +309,10 @@ void sceneTests() {
 } // namespace
 int main() {
     int failures = 0;
-    for (auto test : std::array<std::pair<const char*, void (*)()>, 5>{
+    for (auto test : std::array<std::pair<const char*, void (*)()>, 6>{
              {{"vMF normalization and sampling", pdfTests},
-              {"KL finite differences and CyNNL L2", gradientTests},
+              {"KL finite differences and output gradient", gradientTests},
+              {"CyNNL split training vs 0.2 pseudo-targets", splitTrainingTests},
               {"defensive MIS unbiasedness", unbiasedTests},
               {"CyNNL online training", sessionTests},
               {"indirect door scene", sceneTests}}}) {

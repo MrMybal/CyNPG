@@ -209,16 +209,16 @@ KlResult computeKlGradient(std::span<const float> raw, uint32_t count, Vec3 omeg
     }
     return out;
 }
-void computeKlPseudoTargets(std::span<const float> pred, uint32_t count, Vec3 dir, double weight,
-                            std::span<float> target, float clip, float eps, float kmax) {
-    if (target.size() != pred.size() || clip <= 0 || !std::isfinite(clip))
-        throw std::invalid_argument("invalid pseudo-target span or clip");
-    auto kl = computeKlGradient(pred, count, dir, weight, eps, kmax);
+double computeKlOutputGradient(std::span<const float> pred, uint32_t count, Vec3 dir,
+                               double weight, std::span<float> gradient, float clip, float eps,
+                               float kmax) {
+    if (gradient.size() != pred.size() || clip <= 0 || !std::isfinite(clip))
+        throw std::invalid_argument("invalid KL gradient span or clip");
+    const auto kl = computeKlGradient(pred, count, dir, weight, eps, kmax);
     for (size_t j = 0; j < pred.size(); ++j)
-        target[j] = j < 5 * count
-                        ? pred[j] - float(.5 * pred.size() *
-                                          std::clamp(kl.gradient[j], -double(clip), double(clip)))
-                        : pred[j];
+        gradient[j] =
+            j < 5 * count ? float(std::clamp(kl.gradient[j], -double(clip), double(clip))) : 0.f;
+    return kl.loss;
 }
 double trainingWeight(Vec3 li, float pdf, float maxWeight, float eps) {
     if (!finite(li) || !std::isfinite(pdf) || pdf <= 0)

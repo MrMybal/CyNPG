@@ -20,7 +20,7 @@ CyNPG est une bibliothèque C++20 et Slang indépendante du moteur pour le guida
 
 > **0.1.0 · Distribution des sources**
 >
-> Compilez les sources et choisissez un backend pour votre matériel. Consultez les [notes de version et limites](VERSION.fr.md). Aucun statut stable, alpha ou bêta n’a été établi. CyNNL v0.2 et le lecteur CyDoc 0.2.0 sont des composants distincts.
+> Compilez les sources et choisissez un backend pour votre matériel. Consultez les [notes de version et limites](VERSION.fr.md). Aucun statut stable, alpha ou bêta n’a été établi. CyNNL 0.3 et le lecteur CyDoc 0.2.0 sont des composants distincts.
 
 [![Référence indépendante, BSDF et CyNPG dans la scène de porte indirecte](assets/screenshots/door-comparison-fr.png)](assets/screenshots/door-comparison-fr.png)
 
@@ -31,7 +31,7 @@ L’hôte fournit les requêtes de scène, son BSDF et la radiance incidente ren
 - **CPU :** `CpuNpgSession`, mathématiques vMF stables, dérivées KL analytiques et référence sans GPU.
 - **Vulkan :** `VkNpgSession` enregistre du travail direct ou à compteur GPU dans les commandes de l’hôte. L’hôte possède périphérique, file et fences.
 - **Slang :** `import cynpg;` fournit échantillonnage/PDF/MIS et requêtes FP16 inline à partir des BufferSlice EMA courantes en lecture seule.
-- **Implémentation neuronale :** CyNNL v0.2 fournit encodages, inférence MLP fusionnée, Adam et EMA. Les capacités d’inférence et d’entraînement sont distinctes.
+- **Implémentation neuronale :** CyNNL 0.3 fournit encodages, inférence MLP fusionnée, entraînement en deux temps (gradient KL externe), Adam et EMA. Les capacités d’inférence et d’entraînement sont distinctes.
 - **Scène de porte :** deux pièces analytiques, ouverture indirecte, géométrie mobile, exports PPM et timestamps GPU.
 
 | Preset | Encodage | MLP caché | Lobes |
@@ -102,9 +102,9 @@ cynpg-bench --vulkan --throughput --dump-images output/timing
 
 ## Limites d’intégration
 
-L’implémentation CoopVec de CyNNL v0.2 accepte au plus 16 sorties. CyNPG en utilise 32/48 après padding : les demandes se replient sur CoopMat ou FP16 ; inspectez le backend actif. Le FP16 inline universel consomme beaucoup de registres/pile par rayon et les fortes charges d’un GPU intégré peuvent dépasser le budget temps réel.
+Depuis CyNNL 0.3, l’inférence CoopVec accepte jusqu’à 64 sorties : les 32/48 sorties de CyNPG peuvent utiliser CoopVec si le matériel le permet ; inspectez le backend actif. Le FP16 inline universel consomme beaucoup de registres/pile par rayon et les fortes charges d’un GPU intégré peuvent dépasser le budget temps réel.
 
-Les presets guident la radiance ; la rugosité reste réservée. Un entraînement indirect de compte nul fait avancer Adam/EMA CyNNL. Traitez les événements BSDF delta hors de l’API à densités continues. Consultez les [notes de version](VERSION.fr.md) et le [contrat d’échantillonnage](Documentation/Documentation.html#/fr/sampling/mis).
+Les presets guident la radiance ; la rugosité reste réservée. Depuis CyNNL 0.3, un pas d’entraînement de compte nul (ou non fini) est sauté sur GPU : poids, Adam, EMA et compteurs de pas ne bougent pas. Traitez les événements BSDF delta hors de l’API à densités continues. Consultez les [notes de version](VERSION.fr.md) et le [contrat d’échantillonnage](Documentation/Documentation.html#/fr/sampling/mis).
 
 ---
 
@@ -114,7 +114,7 @@ CyNPG utilise la [licence MIT](LICENSE). Conservez les notices tierces applicabl
 
 | Bibliothèque · sources | Licence · texte | Utilisation / périmètre |
 |---|---|---|
-| [CyNNL v0.2](https://github.com/MrMybal/CyNNL) | [MIT](https://github.com/MrMybal/CyNNL/blob/main/LICENSE) | Runtime neuronal externe ; CPU et GPU optionnel |
+| [CyNNL 0.3](https://github.com/MrMybal/CyNNL) | [MIT](https://github.com/MrMybal/CyNNL/blob/main/LICENSE) | Runtime neuronal externe ; CPU et GPU optionnel |
 | [volk](https://github.com/zeux/volk) | [MIT](https://github.com/zeux/volk/blob/master/LICENSE.md) | Chargeur Vulkan optionnel via CyNNL |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | [Notices MIT / Apache-2.0](https://github.com/KhronosGroup/Vulkan-Headers/tree/v1.4.309/LICENSES) | En-têtes optionnels ; choix MIT disponible |
 | [Slang](https://github.com/shader-slang/slang) | [MIT et notices des composants](https://github.com/shader-slang/slang/blob/master/LICENSE) | Compilateur de génération, non lié à CyNPG |

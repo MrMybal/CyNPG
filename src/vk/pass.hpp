@@ -1,31 +1,32 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include <cynnl/vk/buffer.hpp>
+#include <cynnl/vk/compute_kernel.hpp>
+#include <memory>
 #include <span>
 
 namespace cynpg::vk::detail {
+// Thin wrapper over CyNNL's public ComputeKernel: N storage buffers + push constants.
+// Bindings use VK_KHR_push_descriptor when the host enabled it; otherwise a DescriptorArena owned by
+// the pass (frameSlots slots). Without beginFrame() calls the arena recycles its sets implicitly
+// (CyNNL 0.2-style), with beginFrame(slot) the host controls the reuse explicitly.
 class ComputePass {
   public:
-    ComputePass() = default;
-    ~ComputePass();
-    ComputePass(const ComputePass&) = delete;
-    ComputePass& operator=(const ComputePass&) = delete;
-    ComputePass(ComputePass&&) noexcept;
-    ComputePass& operator=(ComputePass&&) noexcept;
     static cynnl::Result<ComputePass> create(const cynnl::vk::VkContext&,
                                              std::span<const uint32_t> spv, const char* entry,
                                              uint32_t bindings, uint32_t pushBytes,
-                                             uint32_t subgroup = 0);
+                                             VkPipelineCache cache = VK_NULL_HANDLE,
+                                             uint32_t frameSlots = 0);
+    // Dispatches `groups` 1D workgroups, folded under maxComputeWorkGroupCount[0]
+    // (shaders index with cynnlLinearThreadIndex).
     cynnl::Status record(VkCommandBuffer, std::span<const cynnl::vk::BufferSlice>, const void* push,
-                         uint32_t groups);
-    cynnl::Status reset(); // Only after every prior use has completed on the GPU.
+                         uint64_t groups);
+    // Only after every command buffer recorded while `slot` was current has completed.
+    void beginFrame(uint32_t slot) noexcept;
+    [[nodiscard]] bool valid() const noexcept { return kernel_.valid(); }
+
   private:
-    void destroy();
-    const cynnl::vk::VkContext* ctx_ = nullptr;
-    VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
-    VkPipelineLayout layout_ = VK_NULL_HANDLE;
-    VkPipeline pipeline_ = VK_NULL_HANDLE;
-    VkDescriptorPool pool_ = VK_NULL_HANDLE;
-    uint32_t bindings_ = 0, pushBytes_ = 0;
+    cynnl::vk::ComputeKernel kernel_;
+    std::unique_ptr<cynnl::vk::DescriptorArena> arena_;
+    uint32_t pushBytes_ = 0;
 };
 } // namespace cynpg::vk::detail

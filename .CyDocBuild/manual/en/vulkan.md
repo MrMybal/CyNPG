@@ -25,14 +25,14 @@ The recording sequence is:
 3. Trace rays using the returned lobes and their full mixture PDF.
 4. Call `recordTrainStep(cmd, samples, count)`, or its GPU-counter overload.
 5. Submit and fence in the host.
-6. Call `resetRecordingResources()` after the fence.
+6. Only with `VkNpgCreateInfo::maxFramesInFlight > 0`: call `beginFrame(slot)` once per frame, after the frame that last used that slot has completed.
 
 A GPU count slice contains one uint32; the count is capped to the declared maximum. Slice offsets obey storage-buffer alignment. Input/output allocations cover the maximum count. An indirect maxCount of zero selects the configured capacity.
 
 ## Synchronization and limits {#synchronization}
 
-The session records compute dependencies with `vkCmdPipelineBarrier2`. Cross-queue ownership, semaphores, host writes and non-compute consumers remain the host's responsibility. Limit recording to 64 query/training operations before a completed fence and resource reset. Never reset descriptors while their commands are pending.
+The session records compute dependencies with `vkCmdPipelineBarrier2`. Cross-queue ownership, semaphores, host writes and non-compute consumers remain the host's responsibility. Every record call returns a Status and records nothing when its arguments are invalid. Descriptors use VK_KHR_push_descriptor when the device enables it; otherwise CyNNL descriptor arenas are recycled implicitly, or per frame with `maxFramesInFlight` and `beginFrame`. `VkNpgCreateInfo::pipelineCache` is used for every CyNPG and CyNNL pipeline.
 
-`network()` exposes read-only backend/capacity inspection. `inlineBuffers()` exposes live EMA slices. `downloadToCpu(queue,pool,cpuNetwork)` is an explicit synchronous transfer helper.
+`network()` exposes read-only backend/capacity inspection. `inlineBindings()` exposes the inline descriptor and live EMA slices. `readStepCount(queue,pool)` returns the optimizer steps actually applied. `downloadToCpu(queue,pool,cpuNetwork)` is an explicit synchronous transfer helper.
 
-An indirect empty training batch still advances CyNNL Adam/EMA with zero new gradients and decaying momentum. Skip known-empty batches in the host when possible. A direct zero-count CyNPG call records no work.
+Training uses CyNNL's split API: training-precision forward, KL output gradient, backward with Adam and EMA. A step with zero samples or non-finite gradients is skipped on the GPU: weights, Adam moments, EMA and the step counter do not change, so no host guard is needed for indirect batches. A direct zero-count CyNPG call records no work.
