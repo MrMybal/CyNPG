@@ -54,7 +54,7 @@ Gardez CyNNL à côté de CyNPG, ou passez `-DCYNNL_DIR=/path/to/CyNNL` :
 
 ```sh
 git clone https://github.com/MrMybal/CyNNL.git
-git -C CyNNL checkout e88089a84128bd4e9cea745d92d8e41def14fdcd
+git -C CyNNL checkout 48208809c274b5b555663325e891bd58ecf72580
 git clone https://github.com/MrMybal/CyNPG.git
 cd CyNPG
 ```
@@ -86,6 +86,18 @@ set(CYNPG_ENABLE_VULKAN OFF CACHE BOOL "")
 add_subdirectory(external/CyNPG)
 target_link_libraries(renderer PRIVATE cynpg::core)
 # Activer Vulkan et lier cynpg::vk pour enregistrer les commandes GPU.
+```
+
+Ou installez CyNPG (le CyNNL de `CYNNL_DIR` est installé dans le même préfixe) et importez le paquet :
+
+```sh
+cmake --install build/vk-release --prefix /opt/cyngine
+```
+
+```cmake
+find_package(CyNPG 0.1 CONFIG REQUIRED)   # trouve lui-même CyNNL 0.3
+target_link_libraries(renderer PRIVATE cynpg::vk)
+# Shaders important cynpg : cynnl_add_slang_shader(... INCLUDE_DIRS "${CYNPG_PUBLIC_SLANG_DIR}")
 ```
 
 </details>

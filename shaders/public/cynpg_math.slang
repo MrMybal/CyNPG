@@ -3,6 +3,8 @@ module cynpg_math;
 public static const float CYNPG_PI=3.14159265358979323846;
 public static const uint CYNPG_MAX_LOBES=8;
 public static const float CYNPG_UNIFORM_RAW=-9.210290371559516;
+// reserved0: cached vMF normalization (cynpgVmfNormalization), written by cynpgDecodeVmf; 0 means
+// "compute it from concentration" (reset it to 0 after editing concentration). reserved1..2 stay 0.
 public struct CynpgLobe { public float3 direction; public float concentration; public float weight; public float reserved0; public float reserved1; public float reserved2; };
 public struct CynpgMixture { public CynpgLobe lobes[8]; public uint count; };
 public struct CynpgQuery { public float3 position; public float reserved0; public float3 normal; public float roughness; };
@@ -13,6 +15,9 @@ public uint cynpgNextU32(inout uint state) {
     uint word=((state>>((state>>28u)+4u))^state)*277803737u;
     return (word>>22u)^word;
 }
+// Decorrelated initial RNG state of `stream` (pixel, sample...) for a frame seed; Rng::streamSeed.
+public uint cynpgPcgHash(uint v) {uint state=v*747796405u+2891336453u;uint word=((state>>((state>>28u)+4u))^state)*277803737u;return (word>>22u)^word;}
+public uint cynpgStreamSeed(uint stream,uint seed) {return cynpgPcgHash(stream^cynpgPcgHash(seed));}
 public float cynpgUniform(inout uint state) {return (float(cynpgNextU32(state)>>9u)+0.5)*(1.0/8388608.0);}
 public float3 cynpgNormalize(float3 v) {
     if(!all(isfinite(v)))return float3(0,0,1);
@@ -30,6 +35,7 @@ public float cynpgLogVmfPdf(float3 mu,float k,float3 wi) {
     if(k<1e-4) return -log(4.0*CYNPG_PI);
     return log(k)-log(2.0*CYNPG_PI)-log(cynpgOneMinusExp(2.0*k))+k*(clamp(dot(mu,wi),-1.0,1.0)-1.0);
 }
+public float cynpgVmfNormalization(float k) {return k<1e-4?1.0/(4.0*CYNPG_PI):k/(2.0*CYNPG_PI*cynpgOneMinusExp(2.0*k));}
 public float3 cynpgToWorld(float3 axis,float3 local) {
     float3 t=cynpgNormalize(cross(abs(axis.z)<.999?float3(0,0,1):float3(0,1,0),axis));
     return t*local.x+cross(axis,t)*local.y+axis*local.z;
@@ -47,13 +53,20 @@ public CynpgMixture cynpgDecodeVmf(float raw[48],uint count,float kmax=500.0) {
     for(uint k=0;k<count;++k) {
         CynpgLobe l;l.direction=valid?cynpgNormalize(float3(raw[5*k+1],raw[5*k+2],raw[5*k+3])):float3(0,0,1);
         l.concentration=valid&&raw[5*k+4]>=CYNPG_UNIFORM_RAW?min(max(cynpgSoftplus(raw[5*k+4]),1e-4),kmax):0;
-        l.weight=valid?exp(raw[5*k]-mz):1.0;sum+=l.weight;l.reserved0=0;l.reserved1=0;l.reserved2=0;m.lobes[k]=l;
+        l.weight=valid?exp(raw[5*k]-mz):1.0;sum+=l.weight;l.reserved0=cynpgVmfNormalization(l.concentration);l.reserved1=0;l.reserved2=0;m.lobes[k]=l;
     }
     for(uint k=0;k<count;++k) m.lobes[k].weight/=sum;
     return m;
 }
 public float cynpgEvalVmfMixturePdf(CynpgMixture m,float3 wi) {
-    float p=0;for(uint k=0;k<m.count;++k) p+=m.lobes[k].weight*exp(cynpgLogVmfPdf(m.lobes[k].direction,m.lobes[k].concentration,wi));return p;
+    float p=0;
+    for(uint k=0;k<m.count;++k) {
+        CynpgLobe l=m.lobes[k];
+        // Cached normalization: one exp per lobe instead of three logs and an exp.
+        if(l.reserved0>0) p+=l.weight*l.reserved0*(l.concentration<1e-4?1.0:exp(l.concentration*(clamp(dot(l.direction,wi),-1.0,1.0)-1.0)));
+        else p+=l.weight*exp(cynpgLogVmfPdf(l.direction,l.concentration,wi));
+    }
+    return p;
 }
 public CynpgDirectionSample cynpgSampleVmfMixture(CynpgMixture m,inout uint rng) {
     float u=cynpgUniform(rng),sum=0;uint index=m.count-1;
@@ -78,8 +91,11 @@ public struct CynpgCosineBsdf : ICynpgBsdf {
 }
 public CynpgDirectionSample cynpgSampleGuidedMis<T : ICynpgBsdf>(CynpgMixture mixture,T bsdf,float alpha,inout uint rng) {
     alpha=cynpgDefensiveAlpha(alpha);bool guide=cynpgUniform(rng)<alpha;
+    // The density of the technique that drew the sample is reused: each density is evaluated once
+    // (bsdf.sample(rng).pdf must equal bsdf.pdf(direction)).
     CynpgDirectionSample s;if(guide)s=cynpgSampleVmfMixture(mixture,rng);else s=bsdf.sample(rng);
-    s.pdf=(1-alpha)*bsdf.pdf(s.direction)+alpha*cynpgEvalVmfMixturePdf(mixture,s.direction);s.fromGuide=guide;return s;
+    float guidePdf=guide?s.pdf:cynpgEvalVmfMixturePdf(mixture,s.direction),bsdfPdf=guide?bsdf.pdf(s.direction):s.pdf;
+    s.pdf=(1-alpha)*bsdfPdf+alpha*guidePdf;s.fromGuide=guide;return s;
 }
 public float cynpgTrainingWeight(float3 li,float p,float maxWeight) {
     if(!all(isfinite(li))||!isfinite(p)||p<=0) return 0;

@@ -6,8 +6,8 @@
 
 namespace cynpg::vk::detail {
 // Thin wrapper over CyNNL's public ComputeKernel: N storage buffers + push constants.
-// Bindings use VK_KHR_push_descriptor when the host enabled it; otherwise a DescriptorArena owned by
-// the pass (frameSlots slots). Without beginFrame() calls the arena recycles its sets implicitly
+// Bindings use VK_KHR_push_descriptor when the host enabled it; otherwise a DescriptorArena owned
+// by the pass (frameSlots slots). Without beginFrame() calls the arena recycles its sets implicitly
 // (CyNNL 0.2-style), with beginFrame(slot) the host controls the reuse explicitly.
 class ComputePass {
   public:

@@ -9,6 +9,7 @@ Source distribution. No stable/alpha/beta designation has been established.
 - Non-owning Vulkan 1.3 direct/indirect recording and zero-copy inline FP16 Slang.
 - Lite, Balanced and Ultra presets, separate inference/training capacities.
 - Indirect two-room scene, moving opening, PPM exports and GPU timestamps.
+- Installable CMake package: `find_package(CyNPG 0.1)` -> `cynpg::core`, `cynpg::vk`, public Slang modules.
 - English/French offline manual generated with CyDoc 0.2.0.
 
 ## Dependencies and limits

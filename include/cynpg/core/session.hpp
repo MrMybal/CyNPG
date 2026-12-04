@@ -39,9 +39,14 @@ struct TrainStats {
     uint32_t samples = 0;
 };
 cynnl::Status validateConfig(const NpgConfig& config);
-cynnl::NetworkConfig makeNetworkConfig(const NpgConfig& config);
+// CyNNL network configuration of a preset (LossType::External). InvalidArgument when
+// validateConfig fails.
+cynnl::Result<cynnl::NetworkConfig> makeNetworkConfig(const NpgConfig& config);
 cynnl::Result<cynnl::CpuNetwork> makeInitialNetwork(const NpgConfig& config);
-void encodeQuery(const NpgConfig& config, const GuideQuery& query, std::span<float> output);
+// Network input of one query: position normalized by config.bounds, then (Balanced/Ultra) the unit
+// normal. InvalidArgument for a non-finite query or output.size() < 3 (Lite) / 6.
+cynnl::Status encodeQuery(const NpgConfig& config, const GuideQuery& query,
+                          std::span<float> output);
 
 // Not thread-safe: like CpuNetwork, reuses mutable inference/training scratch.
 class CpuNpgSession {

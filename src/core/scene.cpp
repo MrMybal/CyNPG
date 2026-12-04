@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include <cynnl/core/thread_pool.hpp>
 #include <cynpg/core/scene.hpp>
 #include <fstream>
 #include <limits>
@@ -121,9 +122,13 @@ GuideQuery cameraQuery(const DoorScene& s, uint32_t x, uint32_t y, uint32_t w, u
 }
 std::vector<GuideQuery> cameraQueries(const DoorScene& s, uint32_t w, uint32_t h) {
     std::vector<GuideQuery> q(size_t(w) * h);
-    for (uint32_t y = 0; y < h; ++y)
-        for (uint32_t x = 0; x < w; ++x)
-            q[size_t(y) * w + x] = cameraQuery(s, x, y, w, h);
+    cynnl::parallelFor(
+        uint32_t(q.size()),
+        [&](uint32_t begin, uint32_t end, uint32_t) {
+            for (uint32_t i = begin; i < end; ++i)
+                q[i] = cameraQuery(s, i % w, i / w, w, h);
+        },
+        256);
     return q;
 }
 RenderResult render(const DoorScene& s, const RenderConfig& c, std::span<const VmfMixture> guides,
@@ -135,8 +140,10 @@ RenderResult render(const DoorScene& s, const RenderConfig& c, std::span<const V
     r.image = {c.width, c.height, std::vector<Vec3>(size_t(c.width) * c.height)};
     const auto queries = cameraQueries(s, c.width, c.height);
     r.samples.resize(std::min<size_t>(cap, queries.size()));
-    for (size_t i = 0; i < queries.size(); ++i) {
-        Rng rng(uint32_t(i) * 9781u + c.seed * 6271u);
+    // Pixels are independent (one decorrelated RNG stream each, identical to the GPU kernel), so
+    // the result does not depend on the thread count or the partitioning.
+    auto pixel = [&](uint32_t i) {
+        Rng rng(Rng::streamSeed(i, c.seed));
         Vec3 sum{};
         const auto& q = queries[i];
         const VmfMixture* g = guides.empty() ? nullptr : &guides[i];
@@ -152,7 +159,14 @@ RenderResult render(const DoorScene& s, const RenderConfig& c, std::span<const V
                 r.samples[i] = sample;
         }
         r.image.pixels[i] = sum / float(c.spp);
-    }
+    };
+    cynnl::parallelFor(
+        uint32_t(queries.size()),
+        [&](uint32_t begin, uint32_t end, uint32_t) {
+            for (uint32_t i = begin; i < end; ++i)
+                pixel(i);
+        },
+        16);
     return r;
 }
 double relativeMse(const Image& a, const Image& b) {
@@ -182,18 +196,24 @@ double psnr(const Image& a, const Image& b) {
            std::log10(std::max(peak * peak, 1e-30) / std::max(e / (3 * a.pixels.size()), 1e-30));
 }
 void writePpm(const std::filesystem::path& path, const Image& image, float exposure) {
+    if (image.pixels.size() != size_t(image.width) * image.height)
+        throw std::invalid_argument("PPM image size does not match its dimensions");
+    std::vector<unsigned char> bytes(image.pixels.size() * 3);
+    for (size_t i = 0; i < image.pixels.size(); ++i) {
+        const Vec3 p = image.pixels[i];
+        const float rgb[3] = {p.x, p.y, p.z};
+        for (size_t k = 0; k < 3; ++k) {
+            float c = std::max(0.f, rgb[k] * exposure); // NaN -> 0
+            c = c / (1 + c);                            // Reinhard, then gamma 2.2
+            bytes[3 * i + k] = static_cast<unsigned char>(
+                std::clamp(std::pow(c, 1 / 2.2f) * 255 + .5f, 0.f, 255.f));
+        }
+    }
     std::ofstream out(path, std::ios::binary);
     if (!out)
         throw std::runtime_error("cannot create PPM");
     out << "P6\n" << image.width << ' ' << image.height << "\n255\n";
-    for (auto p : image.pixels)
-        for (float c : {p.x, p.y, p.z}) {
-            c = std::max(0.f, c * exposure);
-            c = c / (1 + c);
-            unsigned char b = static_cast<unsigned char>(
-                std::clamp(std::pow(c, 1 / 2.2f) * 255 + .5f, 0.f, 255.f));
-            out.write(reinterpret_cast<const char*>(&b), 1);
-        }
+    out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
     if (!out)
         throw std::runtime_error("failed writing PPM");
 }

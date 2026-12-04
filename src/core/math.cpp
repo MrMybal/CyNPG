@@ -64,16 +64,29 @@ bool Aabb::valid() const {
     return finite(lower) && finite(upper) && finite(upper - lower) && upper.x > lower.x &&
            upper.y > lower.y && upper.z > lower.z;
 }
-Vec3 Aabb::normalizePosition(Vec3 p) const {
-    if (!valid() || !finite(p))
-        throw std::invalid_argument("invalid AABB or position");
-    return {std::clamp((p.x - lower.x) / (upper.x - lower.x), 0.f, 1.f),
-            std::clamp((p.y - lower.y) / (upper.y - lower.y), 0.f, 1.f),
-            std::clamp((p.z - lower.z) / (upper.z - lower.z), 0.f, 1.f)};
+Vec3 Aabb::normalizePosition(Vec3 p) const noexcept {
+    if (!valid())
+        return {.5f, .5f, .5f};
+    auto axis = [](float v, float lo, float hi) {
+        const float t = (v - lo) / (hi - lo);
+        return std::isfinite(t) ? std::clamp(t, 0.f, 1.f) : .5f;
+    };
+    return {axis(p.x, lower.x, upper.x), axis(p.y, lower.y, upper.y), axis(p.z, lower.z, upper.z)};
 }
 VmfMixture::VmfMixture() {
-    for (auto& l : lobes)
-        l.weight = 0.25f;
+    for (uint32_t k = 0; k < maxLobes; ++k)
+        lobes[k].weight = k < count ? 1.f / float(count) : 0.f;
+}
+double vmfNormalization(double k) {
+    return k < uniformThreshold ? 1 / (4 * pi) : k / (2 * pi * -std::expm1(-2 * k));
+}
+uint32_t Rng::streamSeed(uint32_t stream, uint32_t seed) {
+    auto hash = [](uint32_t v) {
+        const uint32_t state = v * 747796405u + 2891336453u;
+        const uint32_t word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+        return (word >> 22u) ^ word;
+    };
+    return hash(stream ^ hash(seed));
 }
 uint32_t Rng::nextU32() {
     state_ = state_ * 747796405u + 2891336453u;
@@ -115,8 +128,9 @@ VmfMixture decodeVmf(std::span<const float> raw, uint32_t count, float kappaMax)
     result.count = count;
     if (!std::all_of(raw.begin(), raw.begin() + 5 * count,
                      [](float x) { return std::isfinite(x); })) {
-        for (uint32_t k = 0; k < count; ++k)
-            result.lobes[k].weight = 1.f / count;
+        for (uint32_t k = 0; k < maxLobes; ++k)
+            result.lobes[k] = {
+                {0, 0, 1}, 0, k < count ? 1.f / float(count) : 0.f, {float(1 / (4 * pi)), 0, 0}};
         return result;
     }
     const auto d = decode(raw, count, kappaMax);
@@ -124,13 +138,22 @@ VmfMixture decodeVmf(std::span<const float> raw, uint32_t count, float kappaMax)
         result.lobes[k] = {{float(d.mu[k][0]), float(d.mu[k][1]), float(d.mu[k][2])},
                            float(d.kappas[k]),
                            float(d.weights[k]),
-                           {}};
+                           {float(vmfNormalization(double(float(d.kappas[k])))), 0, 0}};
     return result;
 }
 double cynpgEvalVmfMixturePdf(const VmfMixture& m, Vec3 omega) {
     double pdf = 0;
-    for (uint32_t k = 0; k < m.count; ++k)
-        pdf += m.lobes[k].weight * vmfPdf(m.lobes[k].direction, m.lobes[k].concentration, omega);
+    for (uint32_t k = 0; k < m.count; ++k) {
+        const auto& l = m.lobes[k];
+        if (l.reserved[0] > 0) // Cached normalization: one exp per lobe.
+            pdf += l.weight * double(l.reserved[0]) *
+                   (l.concentration < uniformThreshold
+                        ? 1.0
+                        : std::exp(l.concentration *
+                                   (std::clamp(dotD(l.direction, omega), -1.0, 1.0) - 1)));
+        else
+            pdf += l.weight * vmfPdf(l.direction, l.concentration, omega);
+    }
     return pdf;
 }
 DirectionSample cynpgSampleVmfMixture(const VmfMixture& m, Rng& rng) {
@@ -209,9 +232,8 @@ KlResult computeKlGradient(std::span<const float> raw, uint32_t count, Vec3 omeg
     }
     return out;
 }
-double computeKlOutputGradient(std::span<const float> pred, uint32_t count, Vec3 dir,
-                               double weight, std::span<float> gradient, float clip, float eps,
-                               float kmax) {
+double computeKlOutputGradient(std::span<const float> pred, uint32_t count, Vec3 dir, double weight,
+                               std::span<float> gradient, float clip, float eps, float kmax) {
     if (gradient.size() != pred.size() || clip <= 0 || !std::isfinite(clip))
         throw std::invalid_argument("invalid KL gradient span or clip");
     const auto kl = computeKlGradient(pred, count, dir, weight, eps, kmax);

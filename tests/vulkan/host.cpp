@@ -66,7 +66,7 @@ Host::Host() {
         cynnl::vk::DeviceRequirementsRequest request;
         request.pushDescriptor = std::getenv("CYNPG_NO_PUSH_DESCRIPTOR") == nullptr;
         auto requirements = take(cynnl::vk::queryDeviceRequirements(instance_, selected, request,
-                                                                     vkGetInstanceProcAddr));
+                                                                    vkGetInstanceProcAddr));
         if (!requirements.usable())
             throw std::runtime_error("device lacks CyNNL baseline feature: " +
                                      requirements.missingRequired.front());
@@ -101,7 +101,8 @@ Host::Host() {
         ext.enabledExtensionCount = uint32_t(requirements.extensions.size());
         context_ = std::make_unique<cynnl::vk::VkContext>(take(cynnl::vk::VkContext::create(ext)));
         std::cout << "Vulkan device: " << context_->capabilities().deviceName
-                  << (context_->capabilities().supportsPushDescriptor ? "" : " (no push descriptors)")
+                  << (context_->capabilities().supportsPushDescriptor ? ""
+                                                                      : " (no push descriptors)")
                   << '\n';
     } catch (...) {
         cleanup();

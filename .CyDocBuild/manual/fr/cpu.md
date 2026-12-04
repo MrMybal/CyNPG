@@ -48,4 +48,6 @@ L’échantillon contient une direction unitaire, la PDF combinée qui l’a gé
 | `trainStep(samples)` | Renvoie KL moyenne, poids moyen et nombre d’échantillons |
 | `config()`, `network()` | Inspection en lecture seule de la configuration et de CyNNL |
 
+Les fonctions libres signalent les erreurs de la même façon : `makeNetworkConfig(config)` renvoie un `Result<NetworkConfig>` et `encodeQuery(config, query, output)` un `Status`. Les fonctions mathématiques `decodeVmf`, `computeKlGradient` et `computeKlOutputGradient` ne lèvent `std::invalid_argument` qu’en cas de violation d’une précondition documentée (voir `math.hpp`) ; les sessions filtrent leurs entrées et ne les laissent jamais lever. `scene::render` utilise le pool de threads de CyNNL et produit la même image quel que soit le nombre de threads.
+
 Les lots vides sont acceptés. Requêtes invalides, directions d’entraînement non unitaires et PDF génératrices non positives sont refusées. Le span de sortie doit correspondre exactement au nombre de requêtes et respecter la capacité. Consultez l’[entraînement](doc:training#collect) pour remplir les observations.

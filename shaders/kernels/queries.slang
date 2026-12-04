@@ -16,7 +16,7 @@ void PrepareGuideQueries(uint3 gid:SV_GroupID,uint3 gtid:SV_GroupThreadID) {
     uint i=cynnlLinearThreadIndex(gid,gtid,64);if(i==0) countOut[0]=n;if(i>=n)return;
     uint base=i*pc.inputDim;
     uint off=i*(pc.training!=0?64:32);float3 p=asfloat(source.Load3(off));float3 norm=asfloat(source.Load3(off+16));
-    p=all(isfinite(p))?saturate((p-pc.lower)/(pc.upper-pc.lower)):float3(.5);
+    p=cynpgNormalizePosition(p,pc.lower,pc.upper);
     features[base]=p.x;features[base+1]=p.y;features[base+2]=p.z;
     if(pc.inputDim==6){norm=cynpgNormalize(norm);features[base+3]=norm.x;features[base+4]=norm.y;features[base+5]=norm.z;}
 }

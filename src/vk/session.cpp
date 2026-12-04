@@ -96,9 +96,11 @@ struct VkNpgSession::Impl {
         if (auto s = prepare.record(cmd, b, &p, groups64(n)); !s)
             return s;
         // record* start with their own entry barrier (CyNNL 0.3): no host barrier needed here.
-        if (auto s = indirect ? net.recordInferIndirect(cmd, queryFeatures.slice(), predictions.slice(),
-                                                        countQuery.slice(), n, true)
-                              : net.recordInfer(cmd, queryFeatures.slice(), predictions.slice(), n, true);
+        if (auto s =
+                indirect
+                    ? net.recordInferIndirect(cmd, queryFeatures.slice(), predictions.slice(),
+                                              countQuery.slice(), n, true)
+                    : net.recordInfer(cmd, queryFeatures.slice(), predictions.slice(), n, true);
             !s)
             return s;
         ctx.barrierComputeToCompute(cmd);
@@ -183,7 +185,10 @@ Result<VkNpgSession> VkNpgSession::create(const VkContext& ctx, const VkNpgCreat
     p->config = c;
     p->framesInFlight = info.maxFramesInFlight;
     VkNetworkCreateInfo ni;
-    ni.config = makeNetworkConfig(c);
+    auto nc = makeNetworkConfig(c);
+    if (!nc)
+        return nc.status();
+    ni.config = std::move(nc).value();
     ni.maxInferBatchSize = c.maxInferBatchSize;
     ni.maxTrainBatchSize = c.maxTrainBatchSize;
     ni.enableFusedInference = true;
@@ -208,11 +213,12 @@ Result<VkNpgSession> VkNpgSession::create(const VkContext& ctx, const VkNpgCreat
                       sizeof(QueryPC));
         !s)
         return s;
-    if (auto s = pass(p->unpack, shaders::getUnpackLobesSpv(), "UnpackVmfLobes", 6, sizeof(QueryPC));
+    if (auto s =
+            pass(p->unpack, shaders::getUnpackLobesSpv(), "UnpackVmfLobes", 6, sizeof(QueryPC));
         !s)
         return s;
-    if (auto s = pass(p->kl, shaders::getKlGradientsSpv(), "ComputeKlOutputGradients", 4,
-                      sizeof(KlPC));
+    if (auto s =
+            pass(p->kl, shaders::getKlGradientsSpv(), "ComputeKlOutputGradients", 4, sizeof(KlPC));
         !s)
         return s;
     auto alloc = [&](GpuBuffer& b, uint64_t bytes) -> Status {
@@ -307,13 +313,16 @@ InlineBindings VkNpgSession::inlineBindings(bool ema) const {
             b[3],
             b[4],
             impl_->config.lobeCount(),
-            impl_->config.kappaMax};
+            impl_->config.kappaMax,
+            impl_->config.bounds};
 }
 const VkNetwork& VkNpgSession::network() const {
-    return impl_->net;
+    static const VkNetwork empty;
+    return impl_ ? impl_->net : empty;
 }
 const NpgConfig& VkNpgSession::config() const {
-    return impl_->config;
+    static const NpgConfig defaults{};
+    return impl_ ? impl_->config : defaults;
 }
 BufferSlice VkNpgSession::outputGradientsBuffer() const {
     return impl_ ? impl_->gradients.slice() : BufferSlice{};

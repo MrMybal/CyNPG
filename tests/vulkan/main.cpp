@@ -8,6 +8,7 @@
 #include <cynpg/core/scene.hpp>
 #include <cynpg/vk/session.hpp>
 #include <iostream>
+#include <limits>
 
 using namespace cynpg;
 using namespace cynpg::test;
@@ -124,10 +125,10 @@ void sessionTest(Host& h, cynnl::ExecutionBackend train) {
     const uint32_t inputDim = session.network().inputDim();
     std::vector<float> features(q.size() * inputDim);
     for (size_t i = 0; i < q.size(); ++i)
-        encodeQuery(c, q[i], std::span<float>(features).subspan(i * inputDim, inputDim));
+        must(encodeQuery(c, q[i], std::span<float>(features).subspan(i * inputDim, inputDim)));
     auto fb = h.upload(features);
-    auto inlinePass = take(ComputePass::create(h.ctx(), cynpg::shaders::getInlineParitySpv(),
-                                               "InlineParity", 8, 16));
+    auto inlinePass = take(
+        ComputePass::create(h.ctx(), cynpg::shaders::getInlineParitySpv(), "InlineParity", 8, 16));
     struct IPC {
         uint32_t count, lobes;
         float kmax;
@@ -135,9 +136,9 @@ void sessionTest(Host& h, cynnl::ExecutionBackend train) {
     };
     IPC ipc{128, b.lobeCount, b.kappaMax, 0};
     h.submit([&](VkCommandBuffer cmd) {
-        std::array<cynnl::vk::BufferSlice, 8> slices{b.desc,   b.slices,      b.gridLevels,
-                                                     b.encodingHalf, b.layers, b.weightsHalf,
-                                                     fb.slice(), ib.slice()};
+        std::array<cynnl::vk::BufferSlice, 8> slices{b.desc,         b.slices,  b.gridLevels,
+                                                     b.encodingHalf, b.layers,  b.weightsHalf,
+                                                     fb.slice(),     ib.slice()};
         must(inlinePass.record(cmd, slices, &ipc, 2));
     });
     auto inlined = h.read<VmfLobe>(ib, 128 * c.lobeCount());
@@ -184,7 +185,8 @@ void sessionTest(Host& h, cynnl::ExecutionBackend train) {
             auto actual = h.read<float>(staging, 2ull * 64 * od);
             std::vector<float> fp(64 * od);
             cpu.infer(std::span<const float>(features).first(64 * cpu.inputDim()), fp, 64, false);
-            const bool fp16 = session.network().activeTrainBackend() == cynnl::ExecutionBackend::GpuFp16;
+            const bool fp16 =
+                session.network().activeTrainBackend() == cynnl::ExecutionBackend::GpuFp16;
             const double outTol = fp16 ? 2e-4 : 3e-2, gradTol = fp16 ? 8e-4 : 5e-2;
             for (uint32_t i = 0; i < 64; ++i) {
                 std::vector<float> expected(od);
@@ -234,6 +236,83 @@ void sessionTest(Host& h, cynnl::ExecutionBackend train) {
             "empty steps leave weights and EMA bit-identical");
     std::cout << "PASS session direct/indirect/inline and training backend="
               << int(session.network().activeTrainBackend()) << '\n';
+}
+// Ultra (8 lobes, 48 outputs), explicit frames in flight (beginFrame), non-finite inputs and the
+// invalid-session guards.
+void robustnessTest(Host& h) {
+    cynpg::vk::VkNpgSession none;
+    require(!none.valid(), "default session is invalid");
+    require(!none.recordQueryGuide(VK_NULL_HANDLE, {}, {}, 1) &&
+                !none.recordTrainStep(VK_NULL_HANDLE, {}, 1) &&
+                !none.readStepCount(h.queue(), h.pool()),
+            "invalid session refuses every call");
+    require(none.config().lobeCount() == NpgConfig{}.lobeCount() &&
+                none.inlineBindings().lobeCount == 0 &&
+                none.outputGradientsBuffer().buffer == VK_NULL_HANDLE,
+            "invalid session accessors are safe");
+    none.beginFrame(0);
+    NpgConfig c;
+    c.preset = Preset::Ultra;
+    c.maxInferBatchSize = 96;
+    c.maxTrainBatchSize = 64;
+    cynpg::vk::VkNpgCreateInfo info{c};
+    info.maxFramesInFlight = 2;
+    auto session = take(cynpg::vk::VkNpgSession::create(h.ctx(), info));
+    require(session.valid(), "Ultra session");
+    must(session.initialize(h.queue(), h.pool()));
+    require(session.network().outputDim() == 48 && c.lobeCount() == 8, "Ultra layout");
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    std::vector<GuideQuery> q(96);
+    for (uint32_t i = 0; i < q.size(); ++i)
+        q[i] = {{-1.5f + 3.f * i / 96, .3f + i * .01f, -.4f}, 0, {0, 1, 0}, 1};
+    q[3].position = {nan, 1, 0};                                    // -> normalized 0.5
+    q[4].position = {std::numeric_limits<float>::infinity(), 1, 0}; // -> 0.5
+    auto qb = h.upload(q);
+    auto lb = h.buffer(q.size() * c.lobeCount() * sizeof(VmfLobe));
+    std::vector<TrainingSample> ts(64);
+    Rng rng(5);
+    for (uint32_t i = 0; i < ts.size(); ++i)
+        ts[i] = {q[i + 8],
+                 normalize({rng.uniform() - .5f, rng.uniform() - .5f, rng.uniform()}),
+                 .3f,
+                 {1, .8f, .5f},
+                 0};
+    ts[1].direction = {nan, 0, 1}; // contributes nothing (weight 0) instead of poisoning the step
+    ts[2].incidentRadiance = {nan, 1, 1};
+    ts[3].generatingPdf = 0;
+    auto tb = h.upload(ts);
+    for (uint32_t frame = 0; frame < 4; ++frame) {
+        session.beginFrame(frame % info.maxFramesInFlight);
+        h.submit([&](VkCommandBuffer cmd) {
+            must(session.recordQueryGuide(cmd, qb.slice(), lb.slice(), uint32_t(q.size())));
+            must(session.recordTrainStep(cmd, tb.slice(), uint32_t(ts.size())));
+        });
+    }
+    require(take(session.readStepCount(h.queue(), h.pool())) == 4, "four frames, four steps");
+    auto lobes = h.read<VmfLobe>(lb, q.size() * c.lobeCount());
+    for (uint32_t i = 0; i < q.size(); ++i) {
+        double sum = 0;
+        for (uint32_t k = 0; k < c.lobeCount(); ++k) {
+            const auto& l = lobes[i * c.lobeCount() + k];
+            require(finite(l.direction) && std::isfinite(l.concentration) &&
+                        std::isfinite(l.weight),
+                    "finite Ultra lobes despite non-finite inputs");
+            near(l.reserved[0], vmfNormalization(l.concentration),
+                 2e-5 * std::max(1.0, vmfNormalization(l.concentration)),
+                 "cached vMF normalization");
+            sum += l.weight;
+        }
+        near(sum, 1, 1e-5, "Ultra mixture weights sum to one");
+    }
+    cynnl::CpuNetwork cpu = take(makeInitialNetwork(c));
+    must(session.downloadToCpu(h.queue(), h.pool(), cpu));
+    for (float w : cpu.mlpMasterParams())
+        require(std::isfinite(w), "finite Ultra weights after non-finite samples");
+    const auto b = session.inlineBindings();
+    require(b.lobeCount == 8 && b.bounds.lower.x == c.bounds.lower.x &&
+                b.bounds.upper.y == c.bounds.upper.y,
+            "inline bindings carry lobe count and bounds");
+    std::cout << "PASS Ultra / maxFramesInFlight=2 / non-finite inputs / invalid session\n";
 }
 void doorTest(Host& h) {
     constexpr uint32_t size = 24;
@@ -331,7 +410,7 @@ int sceneAcceptance(Host& h) {
             reference = runner.reference(h.queue(), h.pool(), door, 1024, 8903);
             h.submit([&](VkCommandBuffer cmd) { runner.recordRender(cmd, door, 4, 71, false); });
             baseline = runner.download(h.queue(), h.pool());
-            }
+        }
         h.submit([&](VkCommandBuffer cmd) {
             runner.recordPrepare(cmd, door, frame * 11 + 57);
             must(session.recordQueryGuide(cmd, runner.queries.slice(), runner.lobes.slice(),
@@ -373,6 +452,7 @@ int main(int argc, char** argv) {
         sessionTest(*host, cynnl::ExecutionBackend::GpuFp16);
         if (host->ctx().capabilities().canUseCoopMat16x16x16)
             sessionTest(*host, cynnl::ExecutionBackend::GpuCoopMat);
+        robustnessTest(*host);
         doorTest(*host);
         return 0;
     } catch (const std::exception& e) {

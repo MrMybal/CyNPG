@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include <chrono>
+#include <cstring>
+#include <cynnl/core/thread_pool.hpp>
 #include <cynpg/core/scene.hpp>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -15,6 +19,10 @@ void require(bool ok, const std::string& msg) {
 void near(double a, double b, double tol, const std::string& msg) {
     require(std::isfinite(a) && std::abs(a - b) <= tol,
             msg + ": " + std::to_string(a) + " vs " + std::to_string(b));
+}
+template <class T> T take(cynnl::Result<T> r) {
+    require(bool(r), r ? std::string() : r.status().message);
+    return std::move(r).value();
 }
 DirectionSample uniformSphere(Rng& rng) {
     float u = rng.uniform(), v = rng.uniform();
@@ -169,7 +177,7 @@ void splitTrainingTests() {
     require(bool(ext), "initial network");
     auto split = std::move(ext).value();
     require(split.config().loss == cynnl::LossType::External, "external loss");
-    auto l2cfg = makeNetworkConfig(c);
+    auto l2cfg = makeNetworkConfig(c).value();
     l2cfg.loss = cynnl::LossType::L2;
     auto l2 = cynnl::CpuNetwork::create(l2cfg);
     require(bool(l2), "L2 network");
@@ -203,7 +211,8 @@ void splitTrainingTests() {
     double worst = 0;
     bool changed = false;
     for (size_t j = 0; j < a.size(); ++j) {
-        worst = std::max(worst, std::abs(double(a[j]) - b[j]) / std::max(1.0, std::abs(double(b[j]))));
+        worst =
+            std::max(worst, std::abs(double(a[j]) - b[j]) / std::max(1.0, std::abs(double(b[j]))));
         changed = changed || a[j] != initial[j];
     }
     std::cout << "  split vs pseudo-target L2 max relative weight difference: " << worst << "\n";
@@ -268,7 +277,9 @@ void sessionTests() {
     for (auto preset : {Preset::Lite, Preset::Balanced, Preset::Ultra}) {
         bad = c;
         bad.preset = preset;
-        auto cfg = makeNetworkConfig(bad);
+        auto cfgResult = makeNetworkConfig(bad);
+        require(bool(cfgResult), "preset network config");
+        const auto& cfg = cfgResult.value();
         require(bool(cynnl::validateNetworkConfig(cfg)), "valid preset");
         require(cynnl::computeEncodingOutputDim(cfg.encoding) % 16 == 0, "aligned encoding");
     }
@@ -306,16 +317,123 @@ void sceneTests() {
     }
     require(analyticEnergy > 0, "analytic source transports indirect light");
 }
+// Status-based helpers, non-finite inputs, Ultra, cached normalization, guided MIS density reuse,
+// thread-count independent rendering and PPM output.
+void robustnessTests() {
+    const float nan = std::numeric_limits<float>::quiet_NaN(),
+                inf = std::numeric_limits<float>::infinity();
+    NpgConfig bad;
+    bad.alpha = 2;
+    require(!makeNetworkConfig(bad), "makeNetworkConfig reports an invalid config");
+    NpgConfig c;
+    std::array<float, 6> in{};
+    require(!encodeQuery(c, {{nan, 0, 0}, 0, {0, 1, 0}, 1}, in), "encodeQuery rejects NaN");
+    require(!encodeQuery(c, {}, std::span<float>(in).first(3)), "encodeQuery rejects short span");
+    require(bool(encodeQuery(c, {{2, 1, 0}, 0, {0, 3, 0}, 1}, in)), "encodeQuery valid query");
+    near(in[0], 1, 0, "encodeQuery normalized position");
+    near(in[4], 1, 1e-6, "encodeQuery unit normal");
+    const Vec3 p = c.bounds.normalizePosition({nan, inf, 7});
+    require(p.x == .5f && p.y == .5f && p.z == 1, "normalizePosition: non-finite -> 0.5, clamp");
+    Aabb degenerate{{0, 0, 0}, {0, 1, 1}};
+    require(degenerate.normalizePosition({0, 0, 0}).y == .5f, "invalid box -> 0.5");
+    VmfMixture defaults;
+    double sum = 0;
+    for (const auto& l : defaults.lobes)
+        sum += l.weight;
+    near(sum, 1, 1e-7, "default mixture weights sum to one");
+    // Cached normalization (reserved[0]) gives the same density as the on-the-fly formula.
+    std::vector<float> raw(48);
+    Rng rng(77);
+    for (auto& x : raw)
+        x = 4 * rng.uniform() - 2;
+    raw[4] = 8;    // kappa ~ 8
+    raw[9] = -20;  // uniform lobe
+    raw[14] = 600; // clamped to kappaMax
+    auto cached = decodeVmf(raw, 8);
+    auto uncached = cached;
+    for (uint32_t k = 0; k < 8; ++k) {
+        near(cached.lobes[k].reserved[0], vmfNormalization(cached.lobes[k].concentration),
+             1e-6 * std::max(1.0, vmfNormalization(cached.lobes[k].concentration)),
+             "decodeVmf caches the normalization");
+        uncached.lobes[k].reserved[0] = 0;
+    }
+    for (int i = 0; i < 64; ++i) {
+        const Vec3 w = sampleVmf({0, 0, 1}, 0, rng.uniform(), rng.uniform());
+        const double a = cynpgEvalVmfMixturePdf(cached, w), b = cynpgEvalVmfMixturePdf(uncached, w);
+        near(a, b, 1e-6 * std::max(1.0, b), "cached vs computed mixture PDF");
+    }
+    // Guided MIS reuses the sampling technique's density: identical to evaluating both.
+    for (int i = 0; i < 256; ++i) {
+        auto s = cynpgSampleGuidedMis(
+            cached, [](Rng& r) { return sampleCosineHemisphere({0, 0, 1}, r); },
+            [](Vec3 d) { return cosineHemispherePdf({0, 0, 1}, d); }, .5f, rng);
+        const double expected = .5 * cosineHemispherePdf({0, 0, 1}, s.direction) +
+                                .5 * cynpgEvalVmfMixturePdf(cached, s.direction);
+        near(s.pdf, expected, 1e-5 * std::max(1.0, expected), "guided MIS density");
+    }
+    // Ultra on the CPU: 8 lobes, 48 outputs; non-finite samples are rejected, not trained on.
+    c.preset = Preset::Ultra;
+    c.maxTrainBatchSize = 32;
+    auto ultra = take(CpuNpgSession::create(c));
+    require(ultra.network().outputDim() == 48, "Ultra output dimension");
+    std::vector<TrainingSample> samples(32);
+    for (auto& t : samples)
+        t = {{{rng.uniform() - .5f, 1, 0}, 0, {0, 1, 0}, 1},
+             normalize({rng.uniform() - .5f, 1, rng.uniform() - .5f}),
+             .4f,
+             {1, 1, 1},
+             0};
+    auto stats = ultra.trainStep(samples);
+    require(bool(stats) && std::isfinite(stats.value().meanKl), "Ultra train step");
+    samples[5].incidentRadiance = {nan, 0, 0};
+    require(!ultra.trainStep(samples), "reject non-finite radiance");
+    std::array<GuideQuery, 1> nq{GuideQuery{{0, nan, 0}, 0, {0, 1, 0}, 1}};
+    std::array<VmfMixture, 1> nm;
+    require(!ultra.queryGuide(nq, nm), "reject non-finite query");
+    // Rendering is independent of the CyNNL thread count (per-pixel RNG streams).
+    scene::DoorScene door;
+    scene::RenderConfig rc;
+    rc.width = 20;
+    rc.height = 14;
+    rc.spp = 3;
+    cynnl::setThreadCount(1);
+    auto serial = scene::render(door, rc);
+    cynnl::setThreadCount(4);
+    auto parallel = scene::render(door, rc);
+    cynnl::setThreadCount(0);
+    for (size_t i = 0; i < serial.image.pixels.size(); ++i)
+        require(serial.image.pixels[i].x == parallel.image.pixels[i].x &&
+                    serial.image.pixels[i].y == parallel.image.pixels[i].y &&
+                    serial.image.pixels[i].z == parallel.image.pixels[i].z,
+                "render independent of thread count");
+    require(Rng::streamSeed(0, 1) != Rng::streamSeed(1, 1) &&
+                Rng::streamSeed(1, 0) != Rng::streamSeed(0, 1),
+            "decorrelated stream seeds");
+    const auto ppm = std::filesystem::temp_directory_path() / "cynpg-test.ppm";
+    scene::writePpm(ppm, serial.image);
+    const auto header = "P6\n20 14\n255\n";
+    require(std::filesystem::file_size(ppm) == std::strlen(header) + 20 * 14 * 3, "PPM size");
+    std::filesystem::remove(ppm);
+    scene::Image broken{4, 4, {}};
+    bool threw = false;
+    try {
+        scene::writePpm(ppm, broken);
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    require(threw && !std::filesystem::exists(ppm), "PPM rejects mismatched image size");
+}
 } // namespace
 int main() {
     int failures = 0;
-    for (auto test : std::array<std::pair<const char*, void (*)()>, 6>{
+    for (auto test : std::array<std::pair<const char*, void (*)()>, 7>{
              {{"vMF normalization and sampling", pdfTests},
               {"KL finite differences and output gradient", gradientTests},
               {"CyNNL split training vs 0.2 pseudo-targets", splitTrainingTests},
               {"defensive MIS unbiasedness", unbiasedTests},
               {"CyNNL online training", sessionTests},
-              {"indirect door scene", sceneTests}}}) {
+              {"indirect door scene", sceneTests},
+              {"robustness, Ultra and parallel rendering", robustnessTests}}}) {
         auto start = std::chrono::steady_clock::now();
         try {
             test.second();

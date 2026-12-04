@@ -19,14 +19,16 @@ struct VkNpgCreateInfo {
     // VK_NULL_HANDLE: ExternalVkContext::pipelineCache.
     VkPipelineCache pipelineCache = VK_NULL_HANDLE;
 };
-// Everything an inline shader needs to evaluate the guide (cynpgQueryInlineFp16 in cynpg.slang):
-// the CynnlInlineEvalDesc buffer plus the five FP16 network buffers in InlinePath::Fp16 order.
+// Everything an inline shader needs to evaluate the guide (cynpgEncodeInlineInput then
+// cynpgQueryInlineFp16 in cynpg.slang): the CynnlInlineEvalDesc buffer plus the five FP16 network
+// buffers in InlinePath::Fp16 order, and the session's lobe count, kappaMax and scene bounds.
 // Live views of the network: they follow training without copies.
 struct InlineBindings {
     BufferSlice desc; // StructuredBuffer<CynnlInlineEvalDesc> (or ConstantBuffer), one element
     BufferSlice slices, gridLevels, encodingHalf, layers, weightsHalf;
     uint32_t lobeCount = 0;
     float kappaMax = 0;
+    Aabb bounds{}; // NpgConfig::bounds: lower/upper of cynpgEncodeInlineInput
     [[nodiscard]] std::array<BufferSlice, 6> all() const {
         return {desc, slices, gridLevels, encodingHalf, layers, weightsHalf};
     }
@@ -60,6 +62,10 @@ class VkNpgSession {
     // completed on the GPU. No-op otherwise.
     void beginFrame(uint32_t slot) noexcept;
     [[nodiscard]] InlineBindings inlineBindings(bool useEma = true) const;
+    // False for a default-constructed or moved-from session. Every call is safe on such a session:
+    // record*/initialize/read* return InvalidArgument, the buffer accessors return empty slices,
+    // and network()/config() return an empty network / the default configuration.
+    [[nodiscard]] bool valid() const noexcept { return impl_ != nullptr; }
     [[nodiscard]] const cynnl::vk::VkNetwork& network() const;
     [[nodiscard]] const NpgConfig& config() const;
     // dL/dOutput of the last recorded training step, FP32 [count][outputDim], batch-mean scaled.

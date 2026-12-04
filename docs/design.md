@@ -27,7 +27,7 @@ before destruction/reuse of descriptor pools. The host owns the context lifetime
 
 Queries are position + normal (32 bytes). Samples add direction, generating PDF
 and incident RGB radiance (64 bytes). Lobes are float4(direction, concentration)
-+ float4(weight, reserved), 32 bytes. Raw MLP layout is interleaved
++ float4(weight, normalization, 0, 0), 32 bytes (`reserved[0]` caches C(kappa); 0 = compute it). Raw MLP layout is interleaved
 `[z, vx, vy, vz, s]` per lobe, then zero padding to a multiple of 16.
 
 ## vMF and exact KL derivatives

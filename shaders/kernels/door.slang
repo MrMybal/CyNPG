@@ -2,7 +2,7 @@
 import cynpg;
 import cynpg_door;
 import cynnl;
-struct DoorPC {uint width;uint height;uint spp;uint seed;uint lobeCount;uint guided;uint trainCapacity;uint trainOffset;float center;float doorWidth;float alpha;uint analyticLight;float3 emission;uint previousSpp;float kmax;uint allBounces;uint pad2;uint pad3;};
+struct DoorPC {uint width;uint height;uint spp;uint seed;uint lobeCount;uint guided;uint trainCapacity;uint trainOffset;float center;float doorWidth;float alpha;uint analyticLight;float3 emission;uint previousSpp;float kmax;uint allBounces;float doorBottom;float doorTop;float3 boundsLower;uint pad4;float3 boundsUpper;uint pad5;};
 [[vk::push_constant]] ConstantBuffer<DoorPC> pc;
 [[vk::binding(0,0)]] RWStructuredBuffer<CynpgQuery> queries;
 [[vk::binding(1,0)]] StructuredBuffer<CynpgLobe> lobes;
@@ -15,7 +15,7 @@ struct DoorPC {uint width;uint height;uint spp;uint seed;uint lobeCount;uint gui
 [[vk::binding(8,0)]] StructuredBuffer<CynnlLayerDesc> layers;
 [[vk::binding(9,0)]] ByteAddressBuffer weights;
 [[vk::binding(10,0)]] StructuredBuffer<CynnlInlineEvalDesc> inlineDesc;
-CynpgDoor door(){CynpgDoor s;s.center=pc.center;s.width=pc.doorWidth;s.emission=pc.emission;s.analyticLight=pc.analyticLight!=0;return s;}
+CynpgDoor door(){CynpgDoor s;s.center=pc.center;s.width=pc.doorWidth;s.bottom=pc.doorBottom;s.top=pc.doorTop;s.emission=pc.emission;s.analyticLight=pc.analyticLight!=0;return s;}
 [shader("compute")][numthreads(64,1,1)]
 void PrepareDoor(uint3 gid:SV_GroupID,uint3 gtid:SV_GroupThreadID) {
     uint i=cynnlLinearThreadIndex(gid,gtid,64);if(i>=pc.width*pc.height)return;
@@ -27,12 +27,12 @@ void RenderDoor(uint3 gid:SV_GroupID,uint3 gtid:SV_GroupThreadID) {
     uint i=cynnlLinearThreadIndex(gid,gtid,64),n=pc.width*pc.height;if(i>=n)return;
     CynpgMixture m;m.count=pc.guided!=0?pc.lobeCount:0;
     if(pc.guided!=0)for(uint k=0;k<pc.lobeCount;++k)m.lobes[k]=lobes[i*pc.lobeCount+k];
-    uint rng=i*9781u+pc.seed*6271u;float3 sum=0;
+    uint rng=cynpgStreamSeed(i,pc.seed);float3 sum=0;
     uint trainIndex=(i+n-(pc.trainOffset%n))%n;
     for(uint j=0;j<pc.spp;++j){
         CynpgTrainingSample t;
-        if(pc.allBounces!=0){uint chooser=(i*9781u+pc.seed*6271u+j*5311u)^0x9e3779b9u;uint depth=uint(floor(log(cynpgUniform(chooser))/log(.5)));
-            sum+=cynpgDoorFullPath(door(),queries[i],m,pc.guided!=0,pc.alpha,depth,inlineDesc[0],pc.lobeCount,pc.kmax,encSlices,levels,encHalf,layers,weights,rng,t);
+        if(pc.allBounces!=0){uint chooser=cynpgStreamSeed(i,cynpgPcgHash(pc.seed)^(j*0x9e3779b9u+0x7f4a7c15u));uint depth=uint(floor(log(cynpgUniform(chooser))/log(.5)));
+            sum+=cynpgDoorFullPath(door(),queries[i],m,pc.guided!=0,pc.alpha,depth,inlineDesc[0],pc.lobeCount,pc.kmax,pc.boundsLower,pc.boundsUpper,encSlices,levels,encHalf,layers,weights,rng,t);
         }else sum+=cynpgDoorPrimary(door(),queries[i],m,pc.guided!=0,pc.alpha,rng,t);
         if(j==0&&trainIndex<pc.trainCapacity)samples[trainIndex]=t;
     }

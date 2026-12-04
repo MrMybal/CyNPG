@@ -3,12 +3,13 @@ module cynpg_door;
 import cynpg_math;
 import cynpg;
 import cynnl;
-public struct CynpgDoor { public float center; public float width; public float3 emission; public bool analyticLight; };
+// Mirrors scene::DoorScene: the opening spans |z - center| < width / 2 and bottom < y < top.
+public struct CynpgDoor { public float center; public float width; public float bottom; public float top; public float3 emission; public bool analyticLight; };
 public struct CynpgHit { public float3 position; public float3 normal; public float3 albedo; public float distance; public bool light; public bool found; };
 void cynpgDoorPlane(CynpgDoor s,float3 o,float3 d,uint axis,float value,float3 normal,float3 color,bool partition,bool light,inout CynpgHit best) {
     float da=d[axis];if(abs(da)<1e-8)return;float t=(value-o[axis])/da;if(t<=5e-5||t>=best.distance)return;
     float3 p=o+d*t;if(any(p<float3(-2.00001,-.00001,-1.00001))||any(p>float3(2.00001,2.00001,1.00001)))return;
-    if(partition&&p.y>.15&&p.y<1.45&&abs(p.z-s.center)<s.width*.5)return;
+    if(partition&&p.y>s.bottom&&p.y<s.top&&abs(p.z-s.center)<s.width*.5)return;
     if(light&&(p.y<1.6||p.y>1.9||abs(p.z)>.5))return;
     if(partition||light)normal=da>0?float3(-1,0,0):float3(1,0,0);
     if(p.x<0||(partition&&da>0))color*=.25;
@@ -73,6 +74,7 @@ public float3 cynpgDoorPrimary(CynpgDoor s,CynpgQuery q,CynpgMixture m,bool guid
 // vertex per path supplies an incident-radiance training observation.
 public float3 cynpgDoorFullPath(CynpgDoor scene,CynpgQuery primary,CynpgMixture first,
     bool guided,float alpha,uint selectedDepth,CynnlInlineEvalDesc desc,uint lobeCount,float kmax,
+    float3 boundsLower,float3 boundsUpper,
     StructuredBuffer<CynnlEncodingSliceDesc> slices,StructuredBuffer<CynnlGridLevelDesc> levels,
     ByteAddressBuffer encHalf,StructuredBuffer<CynnlLayerDesc> layers,ByteAddressBuffer weights,
     inout uint rng,out CynpgTrainingSample training) {
@@ -89,9 +91,7 @@ public float3 cynpgDoorFullPath(CynpgDoor scene,CynpgQuery primary,CynpgMixture 
         }
         CynpgMixture m=first;
         if(guided&&depth>0) {
-            float inputVector[CYNNL_MAX_HIDDEN];float3 pos=saturate((h.position-float3(-2,0,-1))/float3(4,2,2));
-            inputVector[0]=pos.x;inputVector[1]=pos.y;inputVector[2]=pos.z;
-            if(desc.inputDim==6){inputVector[3]=h.normal.x;inputVector[4]=h.normal.y;inputVector[5]=h.normal.z;}
+            float inputVector[CYNNL_MAX_HIDDEN];cynpgEncodeInlineInput(desc,boundsLower,boundsUpper,h.position,h.normal,inputVector);
             m=cynpgQueryInlineFp16(desc,lobeCount,kmax,inputVector,slices,levels,encHalf,layers,weights);
         }
         float3 direct=cynpgDoorDirect(scene,h,m,guided,alpha,rng);radiance+=throughput*direct;

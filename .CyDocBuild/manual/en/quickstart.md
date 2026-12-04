@@ -14,7 +14,7 @@ Use a C++20 compiler and CMake 3.24 or newer. The supplied presets require CMake
 
 ```sh
 git clone https://github.com/MrMybal/CyNNL.git
-git -C CyNNL checkout e88089a84128bd4e9cea745d92d8e41def14fdcd
+git -C CyNNL checkout 48208809c274b5b555663325e891bd58ecf72580
 git clone https://github.com/MrMybal/CyNPG.git
 cd CyNPG
 ```
@@ -48,4 +48,6 @@ add_subdirectory(external/CyNPG)
 target_link_libraries(renderer PRIVATE cynpg::core)
 ```
 
-Enable Vulkan and link `cynpg::vk` for command recording. Tests and benchmarks default off when CyNPG is a subproject. The C++ runtime has no Node.js, Python, PyTorch or CUDA dependency.
+Enable Vulkan and link `cynpg::vk` for command recording. Tests and benchmarks default off when CyNPG is a subproject.
+
+An installed CyNPG is a CMake package: `cmake --install <build> --prefix <prefix>` installs CyNPG and, from `CYNNL_DIR`, CyNNL into the same prefix. A consumer then calls `find_package(CyNPG 0.1 CONFIG REQUIRED)`, which finds CyNNL 0.3, links `cynpg::core` or `cynpg::vk`, and compiles shaders that `import cynpg;` with `cynnl_add_slang_shader(... INCLUDE_DIRS "${CYNPG_PUBLIC_SLANG_DIR}")`. `tests/package` is a complete consumer. The C++ runtime has no Node.js, Python, PyTorch or CUDA dependency.

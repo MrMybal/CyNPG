@@ -9,6 +9,7 @@ Distribution des sources. Aucun statut stable, alpha ou bêta n’a été établ
 - Enregistrement Vulkan 1.3 direct/indirect sans possession du périphérique et Slang FP16 inline zéro-copie.
 - Presets Lite, Balanced et Ultra, capacités distinctes pour inférence et entraînement.
 - Scène indirecte à deux pièces, ouverture mobile, exports PPM et timestamps GPU.
+- Paquet CMake installable : `find_package(CyNPG 0.1)` -> `cynpg::core`, `cynpg::vk`, modules Slang publics.
 - Manuel hors ligne anglais/français généré avec CyDoc 0.2.0.
 
 ## Dépendances et limites

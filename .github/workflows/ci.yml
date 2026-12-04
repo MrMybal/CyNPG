@@ -23,6 +23,12 @@ jobs:
       - name: Check generated manual is current
         working-directory: CyNPG
         run: git diff --exit-code -- Documentation
+  format:
+    name: clang-format 19 (C++)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: pipx run clang-format==19.1.5 --dry-run --Werror --style=file $(git ls-files '*.cpp' '*.hpp')
   cpu:
     name: CPU headless (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -47,9 +53,46 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       - name: Configure without Vulkan or Slang
-        run: cmake -S . -B build/cpu -G Ninja -DCMAKE_BUILD_TYPE=Release -DCYNPG_ENABLE_VULKAN=OFF
+        run: >-
+          cmake -S . -B build/cpu -G Ninja -DCMAKE_BUILD_TYPE=Release -DCYNPG_ENABLE_VULKAN=OFF
+          -DCYNPG_WARNINGS_AS_ERRORS=ON -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/install
       - run: cmake --build build/cpu --parallel
       - run: ctest --test-dir build/cpu --output-on-failure
+      - name: Install and consume the CyNPG package
+        run: |
+          cmake --install build/cpu
+          cmake -S tests/package -B build/package -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ github.workspace }}/install
+          cmake --build build/package
+          ctest --test-dir build/package --output-on-failure
+  sanitizers:
+    name: CPU AddressSanitizer + UBSan
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: CyNPG
+    env:
+      ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: CyNPG
+      - uses: actions/checkout@v4
+        with:
+          repository: MrMybal/CyNNL
+          ref: 48208809c274b5b555663325e891bd58ecf72580 # CyNNL 0.3.0 (must be pushed to GitHub)
+          path: CyNNL
+          token: ${{ secrets.CYNNL_READ_TOKEN || github.token }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Configure (Clang, ASan + UBSan, CPU only)
+        run: >-
+          cmake -S . -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCYNPG_ENABLE_VULKAN=OFF
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+          "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined"
+      - run: cmake --build build/asan --parallel
+      - run: ctest --test-dir build/asan --output-on-failure
   lavapipe:
     name: Vulkan software parity (Lavapipe)
     runs-on: ubuntu-24.04
@@ -76,6 +119,16 @@ jobs:
           driver=$(dpkg -L mesa-vulkan-drivers | awk '/\/lvp_icd(\.[^/]*)?\.json$/ {print; exit}')
           test -f "$driver"
           echo "VK_DRIVER_FILES=$driver" >> "$GITHUB_ENV"
-      - run: cmake -S . -B build/vk -G Ninja -DCMAKE_BUILD_TYPE=Release -DCYNPG_ENABLE_VULKAN=ON
+      - run: >-
+          cmake -S . -B build/vk -G Ninja -DCMAKE_BUILD_TYPE=Release -DCYNPG_ENABLE_VULKAN=ON
+          -DCYNPG_WARNINGS_AS_ERRORS=ON -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/install
       - run: cmake --build build/vk --parallel
       - run: ctest --test-dir build/vk --output-on-failure
+      - name: Descriptor-arena path (VK_KHR_push_descriptor disabled)
+        run: CYNPG_NO_PUSH_DESCRIPTOR=1 ctest --test-dir build/vk --output-on-failure -LE scene
+      - name: Install and consume the CyNPG package (with Slang shader)
+        run: |
+          cmake --install build/vk
+          cmake -S tests/package -B build/package -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ github.workspace }}/install
+          cmake --build build/package
+          ctest --test-dir build/package --output-on-failure

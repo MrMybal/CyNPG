@@ -48,4 +48,6 @@ The sample contains a unit direction, the combined generating PDF and a strategy
 | `trainStep(samples)` | Returns mean KL, mean training weight and sample count |
 | `config()`, `network()` | Read-only configuration and CyNNL inspection |
 
+The free helpers report errors the same way: `makeNetworkConfig(config)` returns a `Result<NetworkConfig>` and `encodeQuery(config, query, output)` a `Status`. The math helpers `decodeVmf`, `computeKlGradient` and `computeKlOutputGradient` throw `std::invalid_argument` only on documented precondition violations (see `math.hpp`); the sessions filter their inputs and never let them throw. `scene::render` uses CyNNL's thread pool and gives the same image for any thread count.
+
 Empty batches are accepted. Invalid query values, non-unit training directions and nonpositive generating PDFs are rejected. The output span must exactly match query count and respect the configured capacity. See [training](doc:training#collect) for complete observation records.

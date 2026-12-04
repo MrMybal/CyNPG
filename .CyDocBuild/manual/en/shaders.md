@@ -17,12 +17,14 @@ import cynpg;
 import cynnl;
 ```
 
-`VkNpgSession::inlineBindings(true)` returns the CyNNL 0.3 inline contract: a `CynnlInlineEvalDesc` buffer (dimensions, per-network strides, activation parameters) followed by five live BufferSlices in `InlinePath::Fp16` order: encoding slices, grid levels, FP16 encoding table, layer descriptors and FP16 MLP weights. Bind the descriptor as a `StructuredBuffer<CynnlInlineEvalDesc>` (or `ConstantBuffer`) and the others as the corresponding StructuredBuffer/ByteAddressBuffer resources. `lobeCount` and `kappaMax` are returned too. No weight copy is required.
+`VkNpgSession::inlineBindings(true)` returns the CyNNL 0.3 inline contract: a `CynnlInlineEvalDesc` buffer (dimensions, per-network strides, activation parameters) followed by five live BufferSlices in `InlinePath::Fp16` order: encoding slices, grid levels, FP16 encoding table, layer descriptors and FP16 MLP weights. Bind the descriptor as a `StructuredBuffer<CynnlInlineEvalDesc>` (or `ConstantBuffer`) and the others as the corresponding StructuredBuffer/ByteAddressBuffer resources. `lobeCount`, `kappaMax` and the scene `bounds` (`NpgConfig::bounds`) are returned too. No weight copy is required.
 
-Build an input float array of `CYNNL_MAX_HIDDEN` elements. Fill the normalized/clamped scene position at indices 0–2. For six-input presets, fill the unit normal at 3–5. Then call:
+`cynpgEncodeInlineInput` builds the network input exactly like the batched path (`encodeQuery`): position normalized by the bounds and clamped (a non-finite component becomes 0.5), then the unit normal for six-input presets. Then call:
 
 ```hlsl
 // Resource bindings and metadata are supplied by the host.
+float inputVector[CYNNL_MAX_HIDDEN];
+cynpgEncodeInlineInput(desc[0], boundsLower, boundsUpper, position, normal, inputVector);
 CynpgMixture guide = cynpgQueryInlineFp16(
     desc[0], lobeCount, kappaMax, inputVector,
     slices, levels, encodingHalf, layers, weightsHalf);
@@ -36,7 +38,9 @@ This snippet is the shading operation; the host declares the resource bindings a
 
 ## Public sampling functions {#sampling}
 
-Use `cynpgSampleVmfMixture` to sample a guide, `cynpgEvalVmfMixturePdf` to evaluate its full density, or `cynpgSampleGuidedMis<T : ICynpgBsdf>` for a continuous analytic BSDF. Implement `sample(inout uint rng)` and `pdf(float3 direction)` for a custom BSDF.
+Use `cynpgSampleVmfMixture` to sample a guide, `cynpgEvalVmfMixturePdf` to evaluate its full density, or `cynpgSampleGuidedMis<T : ICynpgBsdf>` for a continuous analytic BSDF. Implement `sample(inout uint rng)` and `pdf(float3 direction)` for a custom BSDF; `sample` must return `pdf(direction)` in its `pdf` field, because `cynpgSampleGuidedMis` reuses the density of the technique that drew the sample and evaluates only the other one.
+
+Decoded lobes cache their vMF normalization in `reserved0` (`cynpgVmfNormalization`), so evaluating a mixture costs one `exp` per lobe. A lobe with `reserved0 = 0` is normalized on the fly: reset it after editing `concentration`. Seed per-pixel RNG streams with `cynpgStreamSeed(pixel, frameSeed)` (identical to `Rng::streamSeed` in C++) rather than a linear combination.
 
 Keep the EMA buffers frozen while shaders use them. Training and destruction must wait for those reads. After a training step, record a COMPUTE_SHADER write -> your stage read barrier before the inline pass (the session ends with a compute-to-compute barrier).
 

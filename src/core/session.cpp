@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include <cynnl/version.hpp>
 #include <cynpg/core/session.hpp>
-#include <stdexcept>
 
 static_assert(CYNNL_VERSION >= 300 && CYNNL_VERSION < 400,
               "CyNPG targets the CyNNL 0.3 API (split training, inline contract)");
@@ -13,6 +12,19 @@ cynnl::Status invalid(const char* msg) {
 }
 bool validQuery(const GuideQuery& q) {
     return finite(q.position) && finite(q.normal) && std::isfinite(q.roughness);
+}
+// Precondition: validQuery(q) and out.size() >= input dimension (checked by every caller).
+void encodeValidQuery(const NpgConfig& c, const GuideQuery& q, std::span<float> out) noexcept {
+    const auto p = c.bounds.normalizePosition(q.position);
+    out[0] = p.x;
+    out[1] = p.y;
+    out[2] = p.z;
+    if (c.useNormals()) {
+        const auto n = normalize(q.normal);
+        out[3] = n.x;
+        out[4] = n.y;
+        out[5] = n.z;
+    }
 }
 } // namespace
 cynnl::Status validateConfig(const NpgConfig& c) {
@@ -37,9 +49,9 @@ cynnl::Status validateConfig(const NpgConfig& c) {
         return invalid("initialKappa out of range");
     return {};
 }
-cynnl::NetworkConfig makeNetworkConfig(const NpgConfig& c) {
+cynnl::Result<cynnl::NetworkConfig> makeNetworkConfig(const NpgConfig& c) {
     if (auto s = validateConfig(c); !s)
-        throw std::invalid_argument(s.message);
+        return s;
     const uint32_t levels = c.preset == Preset::Lite ? 6 : c.preset == Preset::Balanced ? 8 : 10;
     const uint32_t logT = c.preset == Preset::Lite ? 13 : c.preset == Preset::Balanced ? 14 : 15;
     auto grid = c.liteTriangleWave && c.preset == Preset::Lite
@@ -55,7 +67,8 @@ cynnl::NetworkConfig makeNetworkConfig(const NpgConfig& c) {
     n.mlp.hiddenLayers = c.preset == Preset::Ultra ? 3 : 2;
     n.mlp.outputDim = c.outputDim();
     n.mlp.outputActivation = cynnl::Activation::None;
-    // dL/dOutput is computed by CyNPG (KL of the vMF mixture) and fed to CyNNL's split training API.
+    // dL/dOutput is computed by CyNPG (KL of the vMF mixture) and fed to CyNNL's split training
+    // API.
     n.loss = cynnl::LossType::External;
     n.optimizer.learningRate = c.learningRate;
     n.optimizer.encodingLearningRate = c.learningRate;
@@ -70,7 +83,10 @@ cynnl::NetworkConfig makeNetworkConfig(const NpgConfig& c) {
 cynnl::Result<cynnl::CpuNetwork> makeInitialNetwork(const NpgConfig& c) {
     if (auto s = validateConfig(c); !s)
         return s;
-    auto r = cynnl::CpuNetwork::create(makeNetworkConfig(c));
+    auto nc = makeNetworkConfig(c);
+    if (!nc)
+        return nc.status();
+    auto r = cynnl::CpuNetwork::create(nc.value());
     if (!r)
         return r.status();
     auto net = std::move(r).value();
@@ -96,19 +112,13 @@ cynnl::Result<cynnl::CpuNetwork> makeInitialNetwork(const NpgConfig& c) {
     net.syncDerivedWeights();
     return net;
 }
-void encodeQuery(const NpgConfig& c, const GuideQuery& q, std::span<float> out) {
-    if (out.size() < (c.useNormals() ? 6u : 3u) || !validQuery(q))
-        throw std::invalid_argument("invalid guide query");
-    auto p = c.bounds.normalizePosition(q.position);
-    out[0] = p.x;
-    out[1] = p.y;
-    out[2] = p.z;
-    if (c.useNormals()) {
-        auto n = normalize(q.normal);
-        out[3] = n.x;
-        out[4] = n.y;
-        out[5] = n.z;
-    }
+cynnl::Status encodeQuery(const NpgConfig& c, const GuideQuery& q, std::span<float> out) {
+    if (out.size() < (c.useNormals() ? 6u : 3u))
+        return invalid("encodeQuery output span is smaller than the network input");
+    if (!validQuery(q))
+        return invalid("non-finite guide query");
+    encodeValidQuery(c, q, out);
+    return {};
 }
 cynnl::Result<CpuNpgSession> CpuNpgSession::create(const NpgConfig& c) {
     auto r = makeInitialNetwork(c);
@@ -132,7 +142,7 @@ cynnl::Status CpuNpgSession::queryGuide(std::span<const GuideQuery> q, std::span
     inputs_.resize(q.size() * d);
     predictions_.resize(q.size() * od);
     for (size_t i = 0; i < q.size(); ++i)
-        encodeQuery(config_, q[i], std::span<float>(inputs_).subspan(i * d, d));
+        encodeValidQuery(config_, q[i], std::span<float>(inputs_).subspan(i * d, d));
     network_.infer(inputs_, predictions_, uint32_t(q.size()), ema);
     for (size_t i = 0; i < q.size(); ++i)
         out[i] = decodeVmf(std::span<const float>(predictions_).subspan(i * od, od),
@@ -152,13 +162,13 @@ cynnl::Result<TrainStats> CpuNpgSession::trainStep(std::span<const TrainingSampl
     stats.samples = uint32_t(samples.size());
     if (samples.empty())
         return stats;
-    const uint32_t n = uint32_t(samples.size()), d = network_.inputDim(),
-                   od = network_.outputDim();
+    const uint32_t n = uint32_t(samples.size()), d = network_.inputDim(), od = network_.outputDim();
     inputs_.resize(size_t(n) * d);
     predictions_.resize(size_t(n) * od);
     gradients_.resize(size_t(n) * od);
     for (uint32_t i = 0; i < n; ++i)
-        encodeQuery(config_, samples[i].query, std::span<float>(inputs_).subspan(size_t(i) * d, d));
+        encodeValidQuery(config_, samples[i].query,
+                         std::span<float>(inputs_).subspan(size_t(i) * d, d));
     network_.infer(inputs_, predictions_, n, false);
     for (float x : predictions_)
         if (!std::isfinite(x))

@@ -14,9 +14,15 @@ struct DoorPC {
     Vec3 emission;
     uint32_t previousSpp;
     float kmax;
-    uint32_t allBounces, pad2, pad3;
+    uint32_t allBounces;
+    float doorBottom, doorTop;
+    Vec3 boundsLower;
+    uint32_t pad4;
+    Vec3 boundsUpper;
+    uint32_t pad5;
 };
-static_assert(sizeof(DoorPC) == 80);
+static_assert(sizeof(DoorPC) == 112 && offsetof(DoorPC, boundsLower) == 80 &&
+              offsetof(DoorPC, boundsUpper) == 96);
 class DoorRunner {
   public:
     const cynnl::vk::VkContext& ctx;
@@ -71,7 +77,11 @@ class DoorRunner {
                 0,
                 inlineData.kappaMax,
                 uint32_t(allBounces),
+                s.doorBottom,
+                s.doorTop,
+                inlineData.bounds.lower,
                 0,
+                inlineData.bounds.upper,
                 0};
     }
     std::array<cynnl::vk::BufferSlice, 11> bindings() const {
