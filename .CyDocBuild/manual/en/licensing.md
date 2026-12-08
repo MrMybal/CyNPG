@@ -5,7 +5,7 @@ description: Keep the library and documentation dependency notices.
 section: Manual
 order: 9
 parent: overview
-revision: 1
+revision: 2
 ---
 
 ## Library license {#license}
@@ -15,7 +15,7 @@ CyNPG uses the MIT license. CyNNL remains an external MIT dependency and supplie
 | Component | Terms | Scope |
 |---|---|---|
 | CyNPG | MIT | C++/Slang guiding and benchmark |
-| CyNNL 0.3 | MIT | Neural encoding, inference, training and EMA |
+| CyNNL 0.4 | MIT | Neural encoding, inference, training and EMA |
 | volk | MIT | Optional Vulkan loader |
 | Vulkan-Headers | MIT OR Apache-2.0 | Optional Vulkan headers; MIT option available |
 | Slang | MIT and component notices | Build-time compiler, not linked by CyNPG |

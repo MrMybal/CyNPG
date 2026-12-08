@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <cynnl/core/host_allocator.hpp>
 #include <cynnl/core/network.hpp>
 #include <cynpg/core/math.hpp>
 
@@ -61,6 +62,7 @@ class CpuNpgSession {
   private:
     NpgConfig config_{};
     cynnl::CpuNetwork network_;
-    std::vector<float> inputs_, predictions_, gradients_;
+    // Host-allocator memory (cynnl::setHostAllocator), like the CpuNetwork containers.
+    cynnl::Vector<float> inputs_, predictions_, gradients_;
 };
 } // namespace cynpg

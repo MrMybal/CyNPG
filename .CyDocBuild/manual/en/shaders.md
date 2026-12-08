@@ -1,40 +1,57 @@
 ---
 id: shaders
 title: Inline Slang
-description: Bind the live EMA buffers and sample inside a shader.
+description: Evaluate the guide inside a shader, through bound buffers or one device address.
 section: Manual
 order: 5
 parent: vulkan
-revision: 1
+revision: 2
 ---
 
 ## Import and bind {#inline}
 
-Pass CyNPG's `shaders/public` and CyNNL's public shader directory as `slangc -I` paths.
+Pass CyNPG's `shaders/public` and CyNNL's public shader directory as `slangc -I` paths. The modules compile with Cyveyl's options (`-profile spirv_1_6 -fvk-use-scalar-layout -fvk-use-entrypoint-name`) and declare no global binding.
 
 ```hlsl
-import cynpg;
 import cynnl;
+#if defined(MY_COOPVEC_VARIANT)    // built with -capability spvCooperativeVectorNV
+import cynpg_coopvec;              // same functions, cooperative vectors when ready
+#else
+import cynpg;
+#endif
 ```
 
-`VkNpgSession::inlineBindings(true)` returns the CyNNL 0.3 inline contract: a `CynnlInlineEvalDesc` buffer (dimensions, per-network strides, activation parameters) followed by five live BufferSlices in `InlinePath::Fp16` order: encoding slices, grid levels, FP16 encoding table, layer descriptors and FP16 MLP weights. Bind the descriptor as a `StructuredBuffer<CynnlInlineEvalDesc>` (or `ConstantBuffer`) and the others as the corresponding StructuredBuffer/ByteAddressBuffer resources. `lobeCount`, `kappaMax` and the scene `bounds` (`NpgConfig::bounds`) are returned too. No weight copy is required.
+`cynpg` and `cynpg_coopvec` expose the same functions: a host shader built twice changes nothing else. `cynpg_coopvec` evaluates with cooperative vectors when the network's batched inference runs on CoopVec (`InlineBindings::coopVecReady`, `CYNNL_INLINE_FLAG_COOPVEC_READY`), and the FP16 path otherwise.
 
-`cynpgEncodeInlineInput` builds the network input exactly like the batched path (`encodeQuery`): position normalized by the bounds and clamped (a non-finite component becomes 0.5), then the unit normal for six-input presets. Then call:
+### Through bound buffers
+
+`VkNpgSession::inlineBindings(true)` returns the live EMA network: the `CynnlInlineEvalDesc` buffer, the eight buffers of CyNNL's `CynnlInlineBuffers` (`buffers()`: encoding slices, grid levels, FP16 encoding table, layer descriptors, FP16 MLP weights, CoopVec layers, weights and biases), `lobeCount`, `kappaMax` and the scene `bounds`. Every slice is valid (a small placeholder replaces a buffer the network does not have), so bind all of them. No weight copy is required.
 
 ```hlsl
-// Resource bindings and metadata are supplied by the host.
 float inputVector[CYNNL_MAX_HIDDEN];
 cynpgEncodeInlineInput(desc[0], boundsLower, boundsUpper, position, normal, inputVector);
-CynpgMixture guide = cynpgQueryInlineFp16(
-    desc[0], lobeCount, kappaMax, inputVector,
-    slices, levels, encodingHalf, layers, weightsHalf);
-CynpgCosineBsdf bsdf;
-bsdf.normal = normal;
-CynpgDirectionSample sample =
-    cynpgSampleGuidedMis(guide, bsdf, alpha, rng);
+CynnlInlineBuffers net;            // the host's bound resources
+net.encodingSlices = slices; net.gridLevels = levels; net.encodingParamsFp16 = encodingHalf;
+net.mlpLayers = layers; net.mlpFp16 = weightsHalf;
+net.coopLayers = coopLayers; net.coopWeights = coopWeights; net.coopBiases = coopBiases;
+CynpgMixture guide = cynpgQueryInline(desc[0], lobeCount, kappaMax, inputVector, net);
 ```
 
-This snippet is the shading operation; the host declares the resource bindings and initializes its input array and uint RNG state.
+`cynpgEncodeInlineInput` builds the network input exactly like the batched path (`encodeQuery`): position normalized by the bounds and clamped (a non-finite component becomes 0.5), then the unit normal for six-input presets. `cynpgQueryInlineFp16` (the five FP16 buffers of `all()`) remains from 0.1.
+
+### Through one device address
+
+With `VkNpgCreateInfo::deviceAddressBuffers` (needs `bufferDeviceAddress` and `shaderInt64`), the session writes an `InlineGuide` per weight set (256 bytes: descriptor, bounds, lobe count, kappaMax and the network's device addresses) and `inlineGuideAddress()` gives its address: a shader that only receives one address (Cyveyl's `PathHookContext::hostData`) needs nothing else. `inlineGuide()` returns the same block for a host that stores it in its own buffer.
+
+```hlsl
+CynpgInlineGuide g = cynpgLoadInlineGuide(hostData);
+CynpgMixture guide = cynpgGuideInline(g, position, normal);
+CynpgCosineBsdf bsdf;
+bsdf.normal = normal;
+CynpgDirectionSample sample = cynpgSampleGuidedMis(guide, bsdf, alpha, rng);
+```
+
+Positions are in the frame and units of `NpgConfig::bounds` (the host's stable world frame), normals are unit world vectors.
 
 ## Public sampling functions {#sampling}
 
@@ -46,6 +63,6 @@ Keep the EMA buffers frozen while shaders use them. Training and destruction mus
 
 ## Backend selection {#backends}
 
-Inline evaluation is the universal FP16 reference. Batched inference delegates backend selection to CyNNL and always enables fused encoding+MLP. Inspect the active backend.
+Inline evaluation runs the FP16 path (`cynpg`) or, in `cynpg_coopvec`, the CoopVec path when the network runs on CoopVec. Batched inference delegates backend selection to CyNNL and always enables fused encoding+MLP. Inspect the active backend.
 
-Since CyNNL 0.3, CoopVec inference accepts up to 64 outputs, so CyNPG's 32/48 padded outputs can run on CoopVec when the device supports it. Inline evaluation at every bounce also has substantial register/stack cost. Use batched wavefront queries when that cost exceeds the frame budget.
+CoopVec inference accepts up to 64 outputs, so CyNPG's 32/48 padded outputs can run on CoopVec when the device supports it. A shader importing `cynpg_coopvec` carries about 7 MB of SPIR-V (CyNNL's evaluator for every width): on a driver cache miss it takes minutes to compile, so keep a pipeline cache and create those pipelines while loading. Inline evaluation at every bounce also has substantial register/stack cost. Use batched wavefront queries when that cost exceeds the frame budget.

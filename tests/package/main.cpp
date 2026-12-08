@@ -6,6 +6,7 @@
 #ifdef CYNPG_CONSUMER_VK
 #include "consumer_kernel_spv.hpp"
 #include <cynpg/vk/session.hpp>
+#include <cynpg/vk/shader_source.hpp>
 #endif
 
 int main() {
@@ -26,6 +27,14 @@ int main() {
 #ifdef CYNPG_CONSUMER_VK
     if (consumer::getConsumerKernelSpv().empty() || cynpg::vk::VkNpgSession{}.valid()) {
         std::cerr << "Vulkan package check failed\n";
+        return 1;
+    }
+    // The installed SPIR-V directory holds every program of the package.
+    cynpg::vk::SpirvLibrary spirv;
+    auto loaded = spirv.loadDirectory(CYNPG_CONSUMER_SPIRV_DIR, true);
+    if (!loaded || loaded.value() != cynpg::vk::spirvPrograms().size()) {
+        std::cerr << "installed SPIR-V: "
+                  << (loaded ? "incomplete" : loaded.status().message.c_str()) << '\n';
         return 1;
     }
 #endif

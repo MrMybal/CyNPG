@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "door_runner.hpp"
 #include "host.hpp"
-#include "inline_parity_spv.hpp"
-#include "math_parity_spv.hpp"
 #include "pass.hpp"
 #include <cstdlib>
+#include <cstring>
+#include <cynnl/core/executor.hpp>
+#include <cynnl/core/host_allocator.hpp>
 #include <cynpg/core/scene.hpp>
 #include <cynpg/vk/session.hpp>
 #include <iostream>
@@ -46,8 +47,8 @@ void mathTest(Host& h) {
         samples[i].incidentRadiance = {.2f, .4f, .1f};
     }
     auto rb = h.upload(raw), sb = h.upload(samples), out = h.buffer(n * (dim + 6) * 4);
-    auto pass =
-        take(ComputePass::create(h.ctx(), cynpg::shaders::getMathParitySpv(), "MathParity", 3, 16));
+    auto pass = take(
+        ComputePass::create(h.ctx(), testSpirv("cynpg_test_math_parity"), "MathParity", 3, 16));
     std::array<uint32_t, 4> pc{n, k, dim, 37};
     h.submit([&](VkCommandBuffer cmd) {
         std::array<cynnl::vk::BufferSlice, 3> b{rb.slice(), sb.slice(), out.slice()};
@@ -75,12 +76,85 @@ void mathTest(Host& h) {
     }
     std::cout << "PASS CPU/GPU PDF, exact samples, KL loss and output gradient\n";
 }
+// Every inline variant this device can run, against `reference` (batched lobes of the same
+// queries): bound buffers or device addresses (the session's InlineGuide), FP16 module (cynpg) or
+// CoopVec module (cynpg_coopvec). tol: FP16 inline path; coopTol: CoopVec inline path.
+void inlineVariants(Host& h, const cynpg::vk::VkNpgSession& session,
+                    const std::vector<GuideQuery>& q, const std::vector<float>& features,
+                    const std::vector<VmfLobe>& reference, double tol, double coopTol) {
+    const auto b = session.inlineBindings();
+    const uint32_t n = uint32_t(q.size()), lobes = b.lobeCount;
+    auto fb = h.upload(features), qb = h.upload(q);
+    auto out = h.buffer(uint64_t(n) * lobes * sizeof(VmfLobe));
+    const VkDeviceAddress guide = session.inlineGuideAddress();
+    struct IPC {
+        uint32_t count, lobes;
+        float kmax;
+        uint32_t pad, guideLo, guideHi;
+    };
+    const IPC ipc{n, lobes, b.kappaMax, 0, uint32_t(guide), uint32_t(guide >> 32)};
+    struct Variant {
+        const char *program, *entry;
+        bool coopvec, addresses;
+    };
+    const Variant variants[] = {
+        {"cynpg_test_inline_buffers", "InlineBuffers", false, false},
+        {"cynpg_test_inline_addresses", "InlineAddresses", false, true},
+        {"cynpg_test_inline_buffers_coopvec", "InlineBuffers", true, false},
+        {"cynpg_test_inline_addresses_coopvec", "InlineAddresses", true, true}};
+    if (guide) {
+        auto g = take(session.inlineGuide());
+        require(g.lobeCount == lobes && g.kappaMax == b.kappaMax && g.network.mlpFp16 != 0 &&
+                    ((g.desc.flags & cynnl::vk::kInlineFlagCoopVecReady) != 0) == b.coopVecReady,
+                "InlineGuide matches InlineBindings");
+    }
+    // Mesa llvmpipe (lavapipe) faults in CyNNL's FP16 MLP when the layer table and the weights are
+    // both read through device addresses; the same SPIR-V is exact on hardware, and each half alone
+    // is exact on llvmpipe (docs/validation.md, CyNNL 0.4 revalidation).
+    const bool llvmpipe = h.ctx().capabilities().deviceName.find("llvmpipe") != std::string::npos;
+    for (const auto& v : variants) {
+        if ((v.coopvec && !h.coopVecDevice()) || (v.addresses && (!guide || llvmpipe))) {
+            std::cout << "  SKIP inline " << v.program
+                      << (v.coopvec ? " (no VK_NV_cooperative_vector)"
+                          : !guide  ? " (no device addresses)"
+                                    : " (llvmpipe: device-address MLP reads fault)")
+                      << '\n';
+            continue;
+        }
+        auto pass =
+            take(ComputePass::create(h.ctx(), testSpirv(v.program), v.entry, 12, sizeof(IPC)));
+        h.submit([&](VkCommandBuffer cmd) {
+            h.ctx().table().vkCmdFillBuffer(cmd, out.handle(), 0, out.size(), 0);
+            h.ctx().barrierTransferToCompute(cmd);
+            const std::array<cynnl::vk::BufferSlice, 12> slices{
+                b.desc,       b.slices,      b.gridLevels, b.encodingHalf,
+                b.layers,     b.weightsHalf, b.coopLayers, b.coopWeights,
+                b.coopBiases, fb.slice(),    out.slice(),  qb.slice()};
+            must(pass.record(cmd, slices, &ipc, (n + 63) / 64));
+        });
+        const auto got = h.read<VmfLobe>(out, size_t(n) * lobes);
+        const bool coopPath = v.coopvec && b.coopVecReady;
+        const double t = coopPath ? coopTol : tol;
+        for (size_t i = 0; i < got.size(); ++i) {
+            near(got[i].concentration, reference[i].concentration, t, v.program);
+            near(got[i].weight, reference[i].weight, t, v.program);
+            near(got[i].direction.x, reference[i].direction.x, t, v.program);
+            near(got[i].reserved[0], vmfNormalization(got[i].concentration),
+                 2e-5 * std::max(1.0, vmfNormalization(got[i].concentration)),
+                 "inline cached vMF normalization");
+        }
+        std::cout << "  PASS inline " << v.program
+                  << (v.coopvec ? (coopPath ? " (CoopVec path)" : " (FP16 fallback)") : "") << '\n';
+    }
+}
 void sessionTest(Host& h, cynnl::ExecutionBackend train) {
     NpgConfig c;
     c.preset = Preset::Balanced;
     c.maxInferBatchSize = 128;
     c.maxTrainBatchSize = 64;
-    auto session = take(cynpg::vk::VkNpgSession::create(h.ctx(), {c, train, train}));
+    cynpg::vk::VkNpgCreateInfo info{c, train, train};
+    info.deviceAddressBuffers = h.addressDevice();
+    auto session = take(cynpg::vk::VkNpgSession::create(h.ctx(), info));
     must(session.initialize(h.queue(), h.pool()));
     require(session.network().isFusedInferenceActive(), "fused inference enabled");
     require(session.network().maxInferBatchSize() == 128 &&
@@ -120,51 +194,30 @@ void sessionTest(Host& h, cynnl::ExecutionBackend train) {
     auto clamped = h.read<VmfLobe>(ib, 128 * c.lobeCount());
     for (size_t i = 0; i < clamped.size(); ++i)
         near(clamped[i].weight, direct[i].weight, 1e-6, "GPU count clamps to capacity");
-    // Inline binds exactly the network's live EMA slices through the CyNNL 0.3 inline contract.
-    const auto b = session.inlineBindings();
+    // Inline reads exactly the network's live EMA buffers (CyNNL 0.4 one-interface contract).
     const uint32_t inputDim = session.network().inputDim();
     std::vector<float> features(q.size() * inputDim);
     for (size_t i = 0; i < q.size(); ++i)
         must(encodeQuery(c, q[i], std::span<float>(features).subspan(i * inputDim, inputDim)));
-    auto fb = h.upload(features);
-    auto inlinePass = take(
-        ComputePass::create(h.ctx(), cynpg::shaders::getInlineParitySpv(), "InlineParity", 8, 16));
-    struct IPC {
-        uint32_t count, lobes;
-        float kmax;
-        uint32_t pad;
-    };
-    IPC ipc{128, b.lobeCount, b.kappaMax, 0};
-    h.submit([&](VkCommandBuffer cmd) {
-        std::array<cynnl::vk::BufferSlice, 8> slices{b.desc,         b.slices,  b.gridLevels,
-                                                     b.encodingHalf, b.layers,  b.weightsHalf,
-                                                     fb.slice(),     ib.slice()};
-        must(inlinePass.record(cmd, slices, &ipc, 2));
-    });
-    auto inlined = h.read<VmfLobe>(ib, 128 * c.lobeCount());
+    const double inferenceTol =
+        session.network().activeInferBackend() == cynnl::ExecutionBackend::GpuFp16 ? 2e-4 : 2e-3;
+    inlineVariants(h, session, q, features, direct, inferenceTol, 2e-2);
     auto cpu = take(makeInitialNetwork(c));
     std::vector<float> predictions(128 * c.outputDim());
     cpu.infer(features, predictions, 128, true);
-    const double inferenceTol =
-        session.network().activeInferBackend() == cynnl::ExecutionBackend::GpuCoopMat ? 2e-3 : 2e-4;
     for (uint32_t i = 0; i < 128; ++i) {
         auto cm =
             decodeVmf(std::span<const float>(predictions).subspan(i * c.outputDim(), c.outputDim()),
                       c.lobeCount());
-        for (uint32_t k = 0; k < c.lobeCount(); ++k) {
-            auto idx = i * c.lobeCount() + k;
-            near(inlined[idx].concentration, direct[idx].concentration, inferenceTol,
-                 "inline concentration");
-            near(inlined[idx].weight, direct[idx].weight, inferenceTol, "inline weights");
-            near(direct[idx].direction.x, cm.lobes[k].direction.x, 3e-3,
+        for (uint32_t k = 0; k < c.lobeCount(); ++k)
+            near(direct[i * c.lobeCount() + k].direction.x, cm.lobes[k].direction.x, 3e-3,
                  "CPU/GPU session direction");
-        }
     }
     std::vector<TrainingSample> ts(64);
     for (uint32_t i = 0; i < 64; ++i)
         ts[i] = {q[i], normalize({.3f, .6f, .2f}), .2f, {1, 1, 1}, 0};
     auto tb = h.upload(ts);
-    auto before = cpu.mlpMasterParams();
+    const std::vector<float> before(cpu.mlpMasterParams().begin(), cpu.mlpMasterParams().end());
     for (int step = 0; step < 6; ++step) {
         h.submit([&](VkCommandBuffer cmd) { must(session.recordTrainStep(cmd, tb.slice(), 64)); });
         if (step == 0) {
@@ -237,6 +290,166 @@ void sessionTest(Host& h, cynnl::ExecutionBackend train) {
     std::cout << "PASS session direct/indirect/inline and training backend="
               << int(session.network().activeTrainBackend()) << '\n';
 }
+// The CoopVec inline path for real: a session whose batched inference runs on CoopVec sets
+// CYNNL_INLINE_FLAG_COOPVEC_READY, so cynpg_coopvec evaluates with cooperative vectors (and the
+// FP16 module keeps the FP16 path) on the same live network, before and after training.
+void coopVecInlineTest(Host& h) {
+    if (!h.ctx().capabilities().supportsCoopVec) {
+        std::cout << "SKIP CoopVec inline path ("
+                  << (h.ctx().capabilities().coopVecDisabledByHost ? "disabled by host"
+                                                                   : "no cooperative vectors")
+                  << ")\n";
+        return;
+    }
+    NpgConfig c;
+    c.preset = Preset::Balanced;
+    c.maxInferBatchSize = 128;
+    c.maxTrainBatchSize = 64;
+    cynpg::vk::VkNpgCreateInfo info{c, cynnl::ExecutionBackend::GpuCoopVec,
+                                    cynnl::ExecutionBackend::Auto};
+    info.deviceAddressBuffers = h.addressDevice();
+    auto session = take(cynpg::vk::VkNpgSession::create(h.ctx(), info));
+    must(session.initialize(h.queue(), h.pool()));
+    require(session.network().activeInferBackend() == cynnl::ExecutionBackend::GpuCoopVec &&
+                session.inlineBindings().coopVecReady,
+            "CoopVec batched inference marks the inline CoopVec buffers ready");
+    std::vector<GuideQuery> q(128);
+    for (uint32_t i = 0; i < q.size(); ++i)
+        q[i] = {{-1.8f + 3.6f * i / 128, .2f + i * .012f, -.3f}, 0, normalize({.1f, 1, .2f}), 1};
+    const uint32_t inputDim = session.network().inputDim();
+    std::vector<float> features(q.size() * inputDim);
+    for (size_t i = 0; i < q.size(); ++i)
+        must(encodeQuery(c, q[i], std::span<float>(features).subspan(i * inputDim, inputDim)));
+    auto qb = h.upload(q);
+    auto lb = h.buffer(q.size() * c.lobeCount() * sizeof(VmfLobe));
+    std::vector<TrainingSample> ts(64);
+    for (uint32_t i = 0; i < ts.size(); ++i)
+        ts[i] = {q[i], normalize({.2f, .7f, .1f}), .25f, {1, .9f, .8f}, 0};
+    auto tb = h.upload(ts);
+    for (int round = 0; round < 2; ++round) {
+        h.submit([&](VkCommandBuffer cmd) {
+            must(session.recordQueryGuide(cmd, qb.slice(), lb.slice(), uint32_t(q.size())));
+        });
+        const auto reference = h.read<VmfLobe>(lb, q.size() * c.lobeCount());
+        inlineVariants(h, session, q, features, reference, 2e-2, 2e-3);
+        h.submit([&](VkCommandBuffer cmd) {
+            for (int step = 0; step < 3; ++step)
+                must(session.recordTrainStep(cmd, tb.slice(), uint32_t(ts.size())));
+        });
+    }
+    std::cout << "PASS CoopVec inline path, before and after training (train backend="
+              << cynnl::executionBackendName(session.network().activeTrainBackend()) << ")\n";
+}
+// Record forms (nothing submitted by CyNPG), frozen weights and reset to a known state.
+void recordFormsTest(Host& h) {
+    NpgConfig c;
+    c.preset = Preset::Balanced;
+    c.maxInferBatchSize = 64;
+    c.maxTrainBatchSize = 64;
+    c.seed = 7;
+    auto reference = take(cynpg::vk::VkNpgSession::create(h.ctx(), {c}));
+    must(reference.initialize(h.queue(), h.pool()));
+    auto session = take(cynpg::vk::VkNpgSession::create(h.ctx(), {c}));
+    require(!session.recordQueryGuide(VK_NULL_HANDLE, {}, {}, 1), "uninitialized session refuses");
+    auto up = h.staging(session.uploadStagingBytes(), true);
+    auto down = h.staging(session.downloadStagingBytes(), false);
+    auto state = h.staging(cynnl::vk::VkNetwork::kTrainStateBytes, false);
+    // recordInitialize then a query in the same command buffer.
+    std::vector<GuideQuery> q(64);
+    for (uint32_t i = 0; i < q.size(); ++i)
+        q[i] = {{-1.7f + 3.4f * i / 64, .6f, .1f}, 0, {0, 1, 0}, 1};
+    auto qb = h.upload(q);
+    const uint64_t lobeBytes = q.size() * c.lobeCount() * sizeof(VmfLobe);
+    auto lb = h.buffer(lobeBytes), rb = h.buffer(lobeBytes);
+    h.submit([&](VkCommandBuffer cmd) {
+        must(session.recordInitialize(cmd, up.range()));
+        must(session.recordQueryGuide(cmd, qb.slice(), lb.slice(), 64));
+        must(reference.recordQueryGuide(cmd, qb.slice(), rb.slice(), 64));
+    });
+    const auto lobes = [&](const cynnl::vk::GpuBuffer& b) {
+        return h.read<VmfLobe>(b, q.size() * c.lobeCount());
+    };
+    const auto same = [](const std::vector<VmfLobe>& a, const std::vector<VmfLobe>& b) {
+        return a.size() == b.size() &&
+               std::memcmp(a.data(), b.data(), a.size() * sizeof(VmfLobe)) == 0;
+    };
+    require(same(lobes(lb), lobes(rb)), "recordInitialize == initialize (bit-identical lobes)");
+    const auto download = [&](cynpg::vk::VkNpgSession& s) {
+        NpgConfig other = c;
+        other.seed = 12345; // overwritten entirely by the download
+        auto cpu = take(makeInitialNetwork(other));
+        h.submit(
+            [&](VkCommandBuffer cmd) { must(s.recordDownloadToCpu(cmd, down.buffer.slice())); });
+        must(s.applyDownloadToCpu(down.buffer.mappedData(), s.downloadStagingBytes(), cpu));
+        return cpu;
+    };
+    const auto equal = [](const cynnl::CpuNetwork& a, const cynnl::CpuNetwork& b) {
+        return a.mlpMasterParams() == b.mlpMasterParams() && a.mlpEmaParams() == b.mlpEmaParams() &&
+               a.encMasterParams() == b.encMasterParams();
+    };
+    const auto initial = take(makeInitialNetwork(c));
+    require(equal(download(session), initial), "recordDownloadToCpu: the initial network");
+    const auto trainState = [&] {
+        h.submit([&](VkCommandBuffer cmd) {
+            must(session.recordTrainStateReadback(cmd, state.buffer.slice()));
+        });
+        return take(cynpg::vk::VkNpgSession::decodeTrainState(
+            state.buffer.mappedData(), cynnl::vk::VkNetwork::kTrainStateBytes));
+    };
+    std::vector<TrainingSample> ts(64);
+    for (uint32_t i = 0; i < ts.size(); ++i)
+        ts[i] = {q[i], normalize({.3f, .5f, -.2f}), .2f, {1, 1, 1}, 0};
+    auto tb = h.upload(ts);
+    auto count = h.upload(std::vector<uint32_t>{64});
+    h.submit([&](VkCommandBuffer cmd) {
+        for (int step = 0; step < 3; ++step)
+            must(session.recordTrainStep(cmd, tb.slice(), 64));
+    });
+    require(trainState().mlpStep == 3 && take(session.readStepCount(h.queue(), h.pool())) == 3,
+            "recordTrainStateReadback: three steps");
+    // Frozen: training records nothing, inference is reproducible frame after frame.
+    session.setWeightsFrozen(true);
+    require(session.weightsFrozen(), "frozen");
+    h.submit([&](VkCommandBuffer cmd) {
+        must(session.recordQueryGuide(cmd, qb.slice(), lb.slice(), 64));
+    });
+    const auto frozenLobes = lobes(lb);
+    const auto frozenNet = download(session);
+    for (int frame = 0; frame < 3; ++frame) {
+        h.submit([&](VkCommandBuffer cmd) {
+            must(session.recordTrainStep(cmd, tb.slice(), 64));
+            must(session.recordTrainStep(cmd, tb.slice(), count.slice(), 64));
+            must(session.recordQueryGuide(cmd, qb.slice(), lb.slice(), 64));
+        });
+        require(same(lobes(lb), frozenLobes), "frozen: bit-identical lobes frame after frame");
+    }
+    h.submit([&](VkCommandBuffer cmd) {
+        require(!session.recordTrainStep(cmd, {}, 64) &&
+                    !session.recordTrainStep(cmd, tb.slice(), 65),
+                "frozen: arguments still checked");
+    });
+    require(equal(download(session), frozenNet) && trainState().mlpStep == 3,
+            "frozen: weights, EMA and step count unchanged");
+    session.setWeightsFrozen(false);
+    h.submit([&](VkCommandBuffer cmd) { must(session.recordTrainStep(cmd, tb.slice(), 64)); });
+    require(trainState().mlpStep == 4, "unfrozen: training resumes");
+    // Reset to a known state: the configuration's seed gives the initial network again (and the
+    // reference session's lobes), another seed another network.
+    h.submit([&](VkCommandBuffer cmd) {
+        must(session.recordReset(cmd, up.range(), c.seed));
+        must(session.recordQueryGuide(cmd, qb.slice(), lb.slice(), 64));
+    });
+    require(same(lobes(lb), lobes(rb)) && equal(download(session), initial) &&
+                trainState().mlpStep == 0,
+            "recordReset(seed): the initial state, bit-identical");
+    h.submit([&](VkCommandBuffer cmd) { must(session.recordReset(cmd, up.range(), 99)); });
+    NpgConfig c99 = c;
+    c99.seed = 99;
+    const auto net99 = download(session);
+    require(equal(net99, take(makeInitialNetwork(c99))) && !equal(net99, initial),
+            "recordReset(99): the seed-99 network");
+    std::cout << "PASS record forms (initialize, download, train state), frozen weights, reset\n";
+}
 // Ultra (8 lobes, 48 outputs), explicit frames in flight (beginFrame), non-finite inputs and the
 // invalid-session guards.
 void robustnessTest(Host& h) {
@@ -244,10 +457,16 @@ void robustnessTest(Host& h) {
     require(!none.valid(), "default session is invalid");
     require(!none.recordQueryGuide(VK_NULL_HANDLE, {}, {}, 1) &&
                 !none.recordTrainStep(VK_NULL_HANDLE, {}, 1) &&
-                !none.readStepCount(h.queue(), h.pool()),
+                !none.readStepCount(h.queue(), h.pool()) &&
+                !none.recordInitialize(VK_NULL_HANDLE, {}) && !none.inlineGuide() &&
+                !none.recordDownloadToCpu(VK_NULL_HANDLE, {}),
             "invalid session refuses every call");
+    none.setWeightsFrozen(true);
+    require(!none.weightsFrozen() && none.inlineGuideAddress() == 0 &&
+                none.uploadStagingBytes() == 0 && none.downloadStagingBytes() == 0,
+            "invalid session record-form accessors are safe");
     require(none.config().lobeCount() == NpgConfig{}.lobeCount() &&
-                none.inlineBindings().lobeCount == 0 &&
+                none.inlineBindings().lobeCount == 0 && !none.inlineBindings().desc.valid() &&
                 none.outputGradientsBuffer().buffer == VK_NULL_HANDLE,
             "invalid session accessors are safe");
     none.beginFrame(0);
@@ -436,6 +655,22 @@ int sceneAcceptance(Host& h) {
     }
     return 0;
 }
+int run(Host& h, bool scene) {
+    if (scene)
+        return sceneAcceptance(h);
+    mathTest(h);
+    sessionTest(h, cynnl::ExecutionBackend::GpuFp16);
+    if (h.ctx().capabilities().canUseCoopMat16x16x16)
+        sessionTest(h, cynnl::ExecutionBackend::GpuCoopMat);
+    else
+        std::cout
+            << "SKIP CoopMat session (no 16x16x16 cooperative matrices or disabled by host)\n";
+    coopVecInlineTest(h);
+    recordFormsTest(h);
+    robustnessTest(h);
+    doorTest(h);
+    return 0;
+}
 } // namespace
 int main(int argc, char** argv) {
     std::unique_ptr<Host> host;
@@ -445,18 +680,26 @@ int main(int argc, char** argv) {
         std::cout << "SKIP Vulkan: " << e.what() << '\n';
         return std::getenv("CYNPG_REQUIRE_VULKAN") ? 1 : 77;
     }
+    int result = 1;
     try {
-        if (argc == 2 && std::string(argv[1]) == "--scene-acceptance")
-            return sceneAcceptance(*host);
-        mathTest(*host);
-        sessionTest(*host, cynnl::ExecutionBackend::GpuFp16);
-        if (host->ctx().capabilities().canUseCoopMat16x16x16)
-            sessionTest(*host, cynnl::ExecutionBackend::GpuCoopMat);
-        robustnessTest(*host);
-        doorTest(*host);
-        return 0;
+        result = run(*host, argc == 2 && std::string(argv[1]) == "--scene-acceptance");
     } catch (const std::exception& e) {
         std::cerr << "FAIL Vulkan: " << e.what() << '\n';
         return 1;
     }
+    // Nothing kept at shutdown: every Vulkan allocation made through the host's callbacks and every
+    // host-allocator block are released once the sessions, the context and the thread pool are
+    // gone.
+    const auto [alive, total] = host->releaseContext();
+    host.reset();
+    cynnl::shutdownThreadPool();
+    const auto memory = cynnl::hostMemoryStats();
+    std::cout << "Vulkan allocation callbacks: " << total << " allocations, " << alive
+              << " alive at shutdown; host allocator: " << memory.totalAllocations << " blocks, "
+              << memory.allocationCount << " alive (" << memory.allocatedBytes << " bytes)\n";
+    if (alive != 0 || memory.allocationCount != 0) {
+        std::cerr << "FAIL memory kept at shutdown\n";
+        return 1;
+    }
+    return result;
 }

@@ -5,7 +5,7 @@ description: Conserver les notices de la bibliothèque et de ses dépendances do
 section: Manuel
 order: 9
 parent: overview
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Licence de la bibliothèque {#license}
@@ -15,7 +15,7 @@ CyNPG utilise la licence MIT. CyNNL demeure une dépendance MIT externe et fourn
 | Composant | Conditions | Périmètre |
 |---|---|---|
 | CyNPG | MIT | Guidage C++/Slang et benchmark |
-| CyNNL 0.3 | MIT | Encodages neuronaux, inférence, entraînement et EMA |
+| CyNNL 0.4 | MIT | Encodages neuronaux, inférence, entraînement et EMA |
 | volk | MIT | Chargeur Vulkan optionnel |
 | Vulkan-Headers | MIT OU Apache-2.0 | En-têtes Vulkan optionnels ; choix MIT disponible |
 | Slang | MIT et notices des composants | Compilateur de génération, non lié à CyNPG |

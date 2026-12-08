@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <cynnl/vk/compute_kernel.hpp>
-#include <memory>
+#include <optional>
 #include <span>
 
 namespace cynpg::vk::detail {
@@ -26,7 +26,7 @@ class ComputePass {
 
   private:
     cynnl::vk::ComputeKernel kernel_;
-    std::unique_ptr<cynnl::vk::DescriptorArena> arena_;
+    std::optional<cynnl::vk::DescriptorArena> arena_; // no heap block: host memory stays in CyNNL
     uint32_t pushBytes_ = 0;
 };
 } // namespace cynpg::vk::detail

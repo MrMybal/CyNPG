@@ -30,14 +30,14 @@ Result<ComputePass> ComputePass::create(const VkContext& ctx, std::span<const ui
         auto arena = DescriptorArena::create(ctx, ad);
         if (!arena)
             return arena.status();
-        pass.arena_ = std::make_unique<DescriptorArena>(std::move(arena).value());
+        pass.arena_.emplace(std::move(arena).value());
     }
     return pass;
 }
 
 Status ComputePass::record(VkCommandBuffer cmd, std::span<const BufferSlice> buffers,
                            const void* push, uint64_t groups) {
-    if (auto s = kernel_.bind(cmd, buffers, push, pushBytes_, arena_.get()); !s)
+    if (auto s = kernel_.bind(cmd, buffers, push, pushBytes_, arena_ ? &*arena_ : nullptr); !s)
         return s;
     if (groups)
         kernel_.dispatchLinear(cmd, groups);

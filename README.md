@@ -8,7 +8,7 @@
     <td width="400" align="center" valign="middle"><strong>CyNPG</strong><br>Cy Neural Path Guiding</td>
     <td width="300" align="right" valign="top">
       <p><sub>Library license</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
-      <p><sub>Version</sub><br><a href="VERSION.md"><strong>0.1.0</strong></a><br>Source distribution</p>
+      <p><sub>Version</sub><br><a href="VERSION.md"><strong>0.2.0</strong></a><br>Source distribution</p>
       <p><a href="https://github.com/MrMybal/CyNPG/archive/refs/heads/main.zip">Download sources</a><br><sub>C++20 · Slang · Vulkan 1.3</sub></p>
     </td>
   </tr>
@@ -18,9 +18,9 @@
 
 CyNPG is an engine-independent C++20 and Slang library for online neural path guiding. It decodes CyNNL predictions into spherical von Mises–Fisher mixtures and combines them with an analytic BSDF through defensive one-sample MIS. It is intended for developers integrating guiding into a path tracer.
 
-> **0.1.0 · Source distribution**
+> **0.2.0 · Source distribution**
 >
-> Build from source and choose a backend for your device. Read the [version notes and limitations](VERSION.md). A stable/alpha/beta designation has not been established. CyNNL 0.3 and the CyDoc 0.2.0 reader are separate components.
+> Build from source and choose a backend for your device. Read the [version notes and limitations](VERSION.md). A stable/alpha/beta designation has not been established. CyNNL 0.4 and the CyDoc 0.2.0 reader are separate components.
 
 [![Independent reference, BSDF and CyNPG in the indirect door scene](assets/screenshots/door-comparison-en.png)](assets/screenshots/door-comparison-en.png)
 
@@ -29,9 +29,9 @@ CyNPG is an engine-independent C++20 and Slang library for online neural path gu
 The host supplies scene queries, its BSDF and the incident radiance returned by traced rays. CyNPG queries a learned proposal and trains from those observations after the frame. Always use the full generating mixture PDF in rendering throughput; learning clamps affect the proposal only.
 
 - **CPU:** `CpuNpgSession`, stable vMF math, analytic KL derivatives and a GPU-free reference path.
-- **Vulkan:** `VkNpgSession` records direct or GPU-count indirect work in the host's command buffer. The host owns the device, queue and fences.
-- **Slang:** `import cynpg;` supplies sampling/PDF/MIS and universal FP16 inline queries using the live read-only EMA BufferSlices.
-- **Neural implementation:** CyNNL 0.3 supplies encodings, fused MLP inference, split training (external KL gradient), Adam and EMA. Inference and training capacities are separate.
+- **Vulkan:** `VkNpgSession` records direct or GPU-count indirect work in the host's command buffer, on the host's shared `cynnl::vk::VkContext`. The host owns the device, queue and fences; uploads, downloads, resets and train-state readbacks have `record…` forms with host-owned staging, and `setWeightsFrozen` / `recordReset(seed)` give reproducible frames.
+- **Slang:** `import cynpg;` supplies sampling/PDF/MIS and inline guide queries on the live EMA network, through bound buffers or one device address (`cynpgGuideInline`); `import cynpg_coopvec;` is the cooperative-vector variant with the same functions.
+- **Neural implementation:** CyNNL 0.4 supplies encodings, fused MLP inference, split training (external KL gradient), Adam and EMA. Inference and training capacities are separate.
 - **Door scene:** two analytic rooms, an indirect opening, moving geometry, PPM exports and GPU timestamps.
 
 | Preset | Encoding | Hidden MLP | Lobes |
@@ -54,7 +54,7 @@ Keep CyNNL beside CyNPG, or pass `-DCYNNL_DIR=/path/to/CyNNL`:
 
 ```sh
 git clone https://github.com/MrMybal/CyNNL.git
-git -C CyNNL checkout 48208809c274b5b555663325e891bd58ecf72580
+git -C CyNNL checkout 4b3812b8ad0faa3276dbea9f70422735d066866f
 git clone https://github.com/MrMybal/CyNPG.git
 cd CyNPG
 ```
@@ -78,7 +78,7 @@ cmake --build --preset vk-release
 ctest --preset vk-release
 ```
 
-CyNNL uses an installed shader compiler or fetches its pinned Slang distribution. Pass `-DCYNNL_SLANGC_PATH=/path/to/slangc` to choose one. The first Vulkan configuration normally needs network access.
+CyNNL uses an installed shader compiler or fetches its pinned Slang distribution. Pass `-DCYNNL_SLANGC_PATH=/path/to/slangc` to choose one. The first Vulkan configuration normally needs network access. `-DCYNPG_EMBED_SPIRV=OFF` builds `cynpg_vk` without embedded SPIR-V: the host gives the programs (`cynpg::vk::SpirvLibrary`, written to `build/.../spirv/`); see the [build manifest](docs/BuildManifest.md), which also lists what an engine compiling the sources itself needs (`CYNPG_CYNGINE_STRICT`, `CYNPG_CYNGINE_TIER`, `scripts/validate_cyngine.py`).
 
 ```cmake
 set(CYNNL_DIR "/path/to/CyNNL" CACHE PATH "")
@@ -95,7 +95,7 @@ cmake --install build/vk-release --prefix /opt/cyngine
 ```
 
 ```cmake
-find_package(CyNPG 0.1 CONFIG REQUIRED)   # finds CyNNL 0.3 itself
+find_package(CyNPG 0.2 CONFIG REQUIRED)   # finds CyNNL 0.4 itself
 target_link_libraries(renderer PRIVATE cynpg::vk)
 # Shaders importing cynpg: cynnl_add_slang_shader(... INCLUDE_DIRS "${CYNPG_PUBLIC_SLANG_DIR}")
 ```
@@ -114,9 +114,9 @@ cynpg-bench --vulkan --throughput --dump-images output/timing
 
 ## Integration limits
 
-Since CyNNL 0.3, CoopVec inference accepts up to 64 outputs, so CyNPG's 32/48 padded outputs can run on CoopVec when the device supports it; inspect the actual backend. Universal inline FP16 has high per-ray register/stack cost, and large integrated-GPU workloads can exceed real-time budgets.
+CoopVec inference accepts up to 64 outputs, so CyNPG's 32/48 padded outputs can run on CoopVec when the device supports it; inspect the actual backend. Inline FP16 has high per-ray register/stack cost, and large integrated-GPU workloads can exceed real-time budgets. Shaders importing `cynpg_coopvec` carry about 7 MB of SPIR-V; on a driver cache miss they take minutes to compile, so keep a pipeline cache between runs.
 
-Current presets guide radiance; roughness is reserved metadata. Zero-count (or non-finite) training steps are skipped on the GPU by CyNNL 0.3: weights, Adam, EMA and step counters do not move. Handle delta BSDF events outside the continuous-density API. Details are in the [version notes](VERSION.md) and [sampling contract](Documentation/Documentation.html#/en/sampling/mis).
+Current presets guide radiance; roughness is reserved metadata. Zero-count (or non-finite) training steps are skipped on the GPU by CyNNL: weights, Adam, EMA and step counters do not move. Handle delta BSDF events outside the continuous-density API. Details are in the [version notes](VERSION.md) and [sampling contract](Documentation/Documentation.html#/en/sampling/mis).
 
 ---
 
@@ -126,7 +126,7 @@ CyNPG uses the [MIT license](LICENSE). Keep applicable third-party notices when 
 
 | Library · source | License · terms | Use / scope |
 |---|---|---|
-| [CyNNL 0.3](https://github.com/MrMybal/CyNNL) | [MIT](https://github.com/MrMybal/CyNNL/blob/main/LICENSE) | External neural runtime; CPU and optional GPU |
+| [CyNNL 0.4](https://github.com/MrMybal/CyNNL) | [MIT](https://github.com/MrMybal/CyNNL/blob/main/LICENSE) | External neural runtime; CPU and optional GPU |
 | [volk](https://github.com/zeux/volk) | [MIT](https://github.com/zeux/volk/blob/master/LICENSE.md) | Optional Vulkan loader via CyNNL |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | [MIT / Apache-2.0 notices](https://github.com/KhronosGroup/Vulkan-Headers/tree/v1.4.309/LICENSES) | Optional headers; MIT option available |
 | [Slang](https://github.com/shader-slang/slang) | [MIT and component notices](https://github.com/shader-slang/slang/blob/master/LICENSE) | Build-time compiler, not linked by CyNPG |

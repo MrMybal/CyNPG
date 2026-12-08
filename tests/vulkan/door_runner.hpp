@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include "door_prepare_spv.hpp"
-#include "door_render_spv.hpp"
+#include "host.hpp"
 #include "pass.hpp"
 #include <cynpg/core/scene.hpp>
 #include <cynpg/vk/session.hpp>
@@ -54,10 +53,10 @@ class DoorRunner {
         image = alloc(uint64_t(w) * h * 16);
         samples = alloc(uint64_t(cap) * 64);
         count = alloc(16);
-        prepare = take(ComputePass::create(ctx, cynpg::shaders::getDoorPrepareSpv(), "PrepareDoor",
-                                           11, sizeof(DoorPC)));
-        render = take(ComputePass::create(ctx, cynpg::shaders::getDoorRenderSpv(), "RenderDoor", 11,
-                                          sizeof(DoorPC)));
+        prepare = take(ComputePass::create(ctx, cynpg::test::testSpirv("cynpg_door_prepare"),
+                                           "PrepareDoor", 11, sizeof(DoorPC)));
+        render = take(ComputePass::create(ctx, cynpg::test::testSpirv("cynpg_door_render"),
+                                          "RenderDoor", 11, sizeof(DoorPC)));
     }
     DoorPC pc(const scene::DoorScene& s, uint32_t spp, uint32_t seed, bool guided,
               float alpha) const {

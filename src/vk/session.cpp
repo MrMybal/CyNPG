@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
-#include "kl_gradients_spv.hpp"
 #include "pass.hpp"
-#include "prepare_queries_spv.hpp"
-#include "unpack_lobes_spv.hpp"
+#include <cynnl/core/host_allocator.hpp>
 #include <cynpg/vk/session.hpp>
 
 namespace cynpg::vk {
@@ -31,15 +29,37 @@ uint64_t groups64(uint32_t n) {
     return (uint64_t(n) + 63) / 64;
 }
 } // namespace
-struct VkNpgSession::Impl {
+// Host-allocator memory (cynnl::setHostAllocator); Vulkan objects go through CyNNL, hence through
+// the context's ExternalVkContext::allocationCallbacks.
+struct VkNpgSession::Impl : HostAllocated {
     VkContext ctx;
     NpgConfig config;
     VkNetwork net;
     ComputePass prepare, unpack, kl;
     GpuBuffer queryFeatures, predictions, trainFeatures, gradients, countQuery, countTrain, dummy;
+    GpuBuffer guides; // InlineGuide EMA at 0, master at 256 (deviceAddressBuffers only)
     InlineEvalDescBuffer descEma, descMaster;
     uint32_t framesInFlight = 0;
     bool initialized = false;
+    Status upload(VkCommandBuffer cmd, const CpuNetwork& cpu, const StagingRange& staging) {
+        if (!cmd)
+            return invalid("upload requires a command buffer");
+        if (auto s = net.recordUploadFromCpu(cmd, cpu, staging); !s)
+            return s;
+        // The host's passes reading the network (inline) follow in the same queue: make the upload
+        // (transfers and CyNNL's derivation passes) visible to compute.
+        ctx.barrierAllComputeTransfer(cmd);
+        initialized = true;
+        return {};
+    }
+    Status reset(VkCommandBuffer cmd, const StagingRange& staging, uint64_t seed) {
+        NpgConfig c = config;
+        c.seed = seed;
+        auto cpu = makeInitialNetwork(c);
+        if (!cpu)
+            return cpu.status();
+        return upload(cmd, cpu.value(), staging);
+    }
     Status check(BufferSlice b, uint64_t bytes) const {
         const auto& l = ctx.limits();
         if (!b.valid() || b.size < bytes || b.offset % l.minStorageBufferOffsetAlignment ||
@@ -95,7 +115,7 @@ struct VkNpgSession::Impl {
         ctx.barrierComputeToCompute(cmd);
         if (auto s = prepare.record(cmd, b, &p, groups64(n)); !s)
             return s;
-        // record* start with their own entry barrier (CyNNL 0.3): no host barrier needed here.
+        // record* start with their own entry barrier (CyNNL 0.3+): no host barrier needed here.
         if (auto s =
                 indirect
                     ? net.recordInferIndirect(cmd, queryFeatures.slice(), predictions.slice(),
@@ -125,6 +145,8 @@ struct VkNpgSession::Impl {
         }
         if (auto s = net.validateTrainStep(trainFeatures.slice(), gradients.slice(), n); !s)
             return s;
+        if (net.weightsFrozen())
+            return {}; // nothing recorded: weights, EMA, moments and train state stay as they are
         auto p = pc(n, indirect, true);
         const std::array<BufferSlice, 6> b{samples,
                                            trainFeatures.slice(),
@@ -135,7 +157,7 @@ struct VkNpgSession::Impl {
         ctx.barrierComputeToCompute(cmd);
         if (auto s = prepare.record(cmd, b, &p, groups64(n)); !s)
             return s;
-        // Split training (CyNNL 0.3): forward in training precision -> KL dL/dOutput -> backward,
+        // Split training (CyNNL 0.3+): forward in training precision -> KL dL/dOutput -> backward,
         // Adam and EMA. The GPU count drives every pass; a count of 0 skips the optimizer step.
         if (auto s = net.recordTrainForwardIndirect(cmd, trainFeatures.slice(), BufferSlice{},
                                                     countTrain.slice(), n);
@@ -196,30 +218,28 @@ Result<VkNpgSession> VkNpgSession::create(const VkContext& ctx, const VkNpgCreat
     ni.trainBackend = info.trainBackend;
     ni.maxFramesInFlight = info.maxFramesInFlight;
     ni.pipelineCache = info.pipelineCache;
+    ni.deviceAddressBuffers = info.deviceAddressBuffers;
     auto nr = VkNetwork::create(ctx, ni);
     if (!nr)
         return nr.status();
     p->net = std::move(nr).value();
-    auto pass = [&](ComputePass& out, std::span<const uint32_t> spv, const char* entry,
-                    uint32_t bindings, uint32_t bytes) -> Status {
-        auto r = ComputePass::create(ctx, spv, entry, bindings, bytes, info.pipelineCache,
-                                     info.maxFramesInFlight);
+    auto pass = [&](ComputePass& out, const char* program, uint32_t bindings,
+                    uint32_t bytes) -> Status {
+        auto spv = programSpirv(ctx, program, info.shaderSource);
+        if (!spv)
+            return spv.status();
+        auto r = ComputePass::create(ctx, spv.value(), findSpirvProgram(program)->entryPoint,
+                                     bindings, bytes, info.pipelineCache, info.maxFramesInFlight);
         if (!r)
             return r.status();
         out = std::move(r).value();
         return {};
     };
-    if (auto s = pass(p->prepare, shaders::getPrepareQueriesSpv(), "PrepareGuideQueries", 6,
-                      sizeof(QueryPC));
-        !s)
+    if (auto s = pass(p->prepare, "cynpg_prepare_queries", 6, sizeof(QueryPC)); !s)
         return s;
-    if (auto s =
-            pass(p->unpack, shaders::getUnpackLobesSpv(), "UnpackVmfLobes", 6, sizeof(QueryPC));
-        !s)
+    if (auto s = pass(p->unpack, "cynpg_unpack_lobes", 6, sizeof(QueryPC)); !s)
         return s;
-    if (auto s =
-            pass(p->kl, shaders::getKlGradientsSpv(), "ComputeKlOutputGradients", 4, sizeof(KlPC));
-        !s)
+    if (auto s = pass(p->kl, "cynpg_kl_gradients", 4, sizeof(KlPC)); !s)
         return s;
     auto alloc = [&](GpuBuffer& b, uint64_t bytes) -> Status {
         auto r = GpuBuffer::create(ctx, std::max<uint64_t>(bytes, 64),
@@ -251,6 +271,35 @@ Result<VkNpgSession> VkNpgSession::create(const VkContext& ctx, const VkNpgCreat
     if (!master)
         return master.status();
     p->descMaster = std::move(master).value();
+    if (info.deviceAddressBuffers) {
+        std::array<InlineGuide, 2> guides{};
+        for (int set = 0; set < 2; ++set) {
+            auto desc = makeInlineEvalDesc(p->net, set == 0);
+            if (!desc)
+                return desc.status();
+            auto addresses = inlineInferAddresses(p->net, set == 0);
+            if (!addresses)
+                return addresses.status();
+            guides[size_t(set)] = {desc.value(),
+                                   c.bounds.lower,
+                                   c.lobeCount(),
+                                   c.bounds.upper,
+                                   c.kappaMax,
+                                   addresses.value(),
+                                   {}};
+        }
+        auto r = GpuBuffer::create(
+            ctx, sizeof(guides),
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+                VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        if (!r)
+            return r.status();
+        p->guides = std::move(r).value();
+        // Host write before any submission reads it: no queue work involved.
+        if (auto s = p->guides.uploadHost(guides.data(), sizeof(guides)); !s)
+            return s;
+    }
     VkNpgSession session;
     session.impl_ = std::move(p);
     return session;
@@ -262,8 +311,6 @@ Status VkNpgSession::initialize(VkQueue q, VkCommandPool pool) {
         return invalid("initialize requires a queue and command pool");
     if (impl_->initialized)
         return invalid("session is already initialized");
-    // CyNNL 0.3 initializes the GPU parameters only from a CpuNetwork (uploadFromCpu/reinitialize);
-    // uploadMlpLayer would still need the initialized output weights, so the CPU network stays.
     auto cpu = makeInitialNetwork(impl_->config);
     if (!cpu)
         return cpu.status();
@@ -271,6 +318,57 @@ Status VkNpgSession::initialize(VkQueue q, VkCommandPool pool) {
         return s;
     impl_->initialized = true;
     return {};
+}
+uint64_t VkNpgSession::uploadStagingBytes() const noexcept {
+    return impl_ ? impl_->net.uploadStagingBytes() : 0;
+}
+Status VkNpgSession::recordInitialize(VkCommandBuffer cmd, const StagingRange& staging) {
+    if (!impl_)
+        return invalid("empty session");
+    return impl_->reset(cmd, staging, impl_->config.seed);
+}
+Status VkNpgSession::recordReset(VkCommandBuffer cmd, const StagingRange& staging, uint64_t seed) {
+    if (!impl_)
+        return invalid("empty session");
+    return impl_->reset(cmd, staging, seed);
+}
+Status VkNpgSession::recordUploadFromCpu(VkCommandBuffer cmd, const CpuNetwork& cpu,
+                                         const StagingRange& staging) {
+    if (!impl_)
+        return invalid("empty session");
+    return impl_->upload(cmd, cpu, staging);
+}
+uint64_t VkNpgSession::downloadStagingBytes() const noexcept {
+    return impl_ ? impl_->net.downloadStagingBytes() : 0;
+}
+Status VkNpgSession::recordDownloadToCpu(VkCommandBuffer cmd, BufferSlice staging) const {
+    if (!impl_)
+        return invalid("empty session");
+    if (auto s = impl_->ready(cmd); !s)
+        return s;
+    return impl_->net.recordDownloadToCpu(cmd, staging);
+}
+Status VkNpgSession::applyDownloadToCpu(const void* data, uint64_t bytes, CpuNetwork& cpu) const {
+    if (!impl_)
+        return invalid("empty session");
+    return impl_->net.applyDownloadToCpu(data, bytes, cpu);
+}
+Status VkNpgSession::recordTrainStateReadback(VkCommandBuffer cmd, BufferSlice dst) const {
+    if (!impl_)
+        return invalid("empty session");
+    if (auto s = impl_->ready(cmd); !s)
+        return s;
+    return impl_->net.recordTrainStateReadback(cmd, dst, 0);
+}
+Result<VkNetwork::TrainState> VkNpgSession::decodeTrainState(const void* data, uint64_t bytes) {
+    return VkNetwork::decodeTrainState(data, bytes);
+}
+void VkNpgSession::setWeightsFrozen(bool frozen) noexcept {
+    if (impl_)
+        impl_->net.setWeightsFrozen(frozen);
+}
+bool VkNpgSession::weightsFrozen() const noexcept {
+    return impl_ && impl_->net.weightsFrozen();
 }
 Status VkNpgSession::recordQueryGuide(VkCommandBuffer cmd, BufferSlice q, BufferSlice l,
                                       uint32_t n) {
@@ -305,16 +403,51 @@ void VkNpgSession::beginFrame(uint32_t slot) noexcept {
 InlineBindings VkNpgSession::inlineBindings(bool ema) const {
     if (!impl_)
         return {};
-    const auto b = inlineInferBindings(impl_->net, ema).forPath(InlinePath::Fp16);
-    return {(ema ? impl_->descEma : impl_->descMaster).slice(),
-            b[0],
-            b[1],
-            b[2],
-            b[3],
-            b[4],
-            impl_->config.lobeCount(),
-            impl_->config.kappaMax,
-            impl_->config.bounds};
+    const auto all = inlineInferBindings(impl_->net, ema);
+    const auto at = [&](InlineBinding b) {
+        const BufferSlice s = all.slices[size_t(b)];
+        return s.valid() ? s : impl_->dummy.slice();
+    };
+    const auto desc = (ema ? impl_->descEma : impl_->descMaster).slice();
+    InlineBindings out;
+    out.desc = desc;
+    out.slices = at(InlineBinding::EncodingSlices);
+    out.gridLevels = at(InlineBinding::GridLevels);
+    out.encodingHalf = at(InlineBinding::EncodingParamsFp16);
+    out.layers = at(InlineBinding::MlpLayers);
+    out.weightsHalf = at(InlineBinding::MlpFp16);
+    out.coopLayers = at(InlineBinding::CoopLayers);
+    out.coopWeights = at(InlineBinding::CoopWeights);
+    out.coopBiases = at(InlineBinding::CoopBiases);
+    out.lobeCount = impl_->config.lobeCount();
+    out.kappaMax = impl_->config.kappaMax;
+    out.bounds = impl_->config.bounds;
+    auto d = makeInlineEvalDesc(impl_->net, ema);
+    out.coopVecReady = d && (d.value().flags & kInlineFlagCoopVecReady) != 0;
+    return out;
+}
+Result<InlineGuide> VkNpgSession::inlineGuide(bool ema) const {
+    if (!impl_)
+        return invalid("empty session");
+    auto desc = makeInlineEvalDesc(impl_->net, ema);
+    if (!desc)
+        return desc.status();
+    auto addresses = inlineInferAddresses(impl_->net, ema);
+    if (!addresses)
+        return addresses.status();
+    const auto& c = impl_->config;
+    return InlineGuide{desc.value(),
+                       c.bounds.lower,
+                       c.lobeCount(),
+                       c.bounds.upper,
+                       c.kappaMax,
+                       addresses.value(),
+                       {}};
+}
+VkDeviceAddress VkNpgSession::inlineGuideAddress(bool ema) const noexcept {
+    if (!impl_ || !impl_->guides.deviceAddress())
+        return 0;
+    return impl_->guides.deviceAddress() + (ema ? 0 : sizeof(InlineGuide));
 }
 const VkNetwork& VkNpgSession::network() const {
     static const VkNetwork empty;

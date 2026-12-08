@@ -4,12 +4,12 @@ title: CyNPG overview
 description: Choose a path-guiding integration for your renderer.
 section: Manual
 order: 0
-revision: 1
+revision: 2
 ---
 
 ## Start with your renderer {#start}
 
-CyNPG 0.1.0 learns directional proposals for indirect path tracing. It consumes CyNNL 0.3 for neural encoding, MLP inference, split training, Adam and EMA. The library supplies sampling and command recording; your renderer supplies geometry, the BSDF and traced incident radiance.
+CyNPG 0.2.0 learns directional proposals for indirect path tracing. It consumes CyNNL 0.4 for neural encoding, MLP inference, split training, Adam and EMA. The library supplies sampling and command recording; your renderer supplies geometry, the BSDF and traced incident radiance.
 
 - [Build the library](doc:quickstart#build) with a CPU-only or Vulkan configuration.
 - [Choose a preset](doc:configuration#presets) and scene bounds.

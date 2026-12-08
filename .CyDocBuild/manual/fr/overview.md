@@ -4,12 +4,12 @@ title: Présentation de CyNPG
 description: Choisir une intégration de guidage pour votre moteur.
 section: Manuel
 order: 0
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Commencer avec votre moteur {#start}
 
-CyNPG 0.1.0 apprend des propositions directionnelles pour le path tracing indirect. La bibliothèque consomme CyNNL 0.3 pour les encodages neuronaux, l’inférence MLP, l’entraînement en deux temps, Adam et EMA. Elle fournit l’échantillonnage et l’enregistrement des commandes ; votre moteur fournit la géométrie, le BSDF et la radiance incidente tracée.
+CyNPG 0.2.0 apprend des propositions directionnelles pour le path tracing indirect. La bibliothèque consomme CyNNL 0.4 pour les encodages neuronaux, l’inférence MLP, l’entraînement en deux temps, Adam et EMA. Elle fournit l’échantillonnage et l’enregistrement des commandes ; votre moteur fournit la géométrie, le BSDF et la radiance incidente tracée.
 
 - [Compiler la bibliothèque](doc:quickstart#build) en mode CPU seul ou Vulkan.
 - [Choisir un preset](doc:configuration#presets) et les bornes de la scène.
