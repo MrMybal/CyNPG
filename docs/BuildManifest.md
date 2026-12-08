@@ -113,7 +113,7 @@ None of its own (CyNNL's: `pthread` and `dl` on Linux, none on Windows).
 
 | Library | Version | How it is checked |
 |---|---|---|
-| CyNNL | 0.4.0 (`4b3812b8ad0faa3276dbea9f70422735d066866f`) | `static_assert(CYNNL_VERSION >= 400 && CYNNL_VERSION < 500)` in `src/core/session.cpp`; `find_package(CyNNL 0.4)` |
+| CyNNL | 0.4.0 (`e2d1a90b2505ab5409361ef04d010060493e0131`) | `static_assert(CYNNL_VERSION >= 400 && CYNNL_VERSION < 500)` in `src/core/session.cpp`; `find_package(CyNNL 0.4)` |
 
 No third-party code of its own. Configuring downloads nothing (`FETCHCONTENT_FULLY_DISCONNECTED=ON`
 works; slangc comes from `CYNNL_SLANGC_PATH` or the engine's toolchains).

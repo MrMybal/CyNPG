@@ -5,7 +5,7 @@ description: Compiler les cibles CPU ou Vulkan et les lier au moteur.
 section: Manuel
 order: 1
 parent: overview
-sourceRevision: 2
+sourceRevision: 3
 ---
 
 ## Récupérer les dépendances {#dependencies}
@@ -14,7 +14,7 @@ Prévoyez un compilateur C++20 et CMake 3.24 ou plus récent. Les presets fourni
 
 ```sh
 git clone https://github.com/MrMybal/CyNNL.git
-git -C CyNNL checkout 4b3812b8ad0faa3276dbea9f70422735d066866f
+git -C CyNNL checkout e2d1a90b2505ab5409361ef04d010060493e0131
 git clone https://github.com/MrMybal/CyNPG.git
 cd CyNPG
 ```

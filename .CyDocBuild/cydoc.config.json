@@ -1,6 +1,6 @@
 {
   "name": "CyNPG — Cy Neural Path Guiding",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "defaultLocale": "en",
   "locales": [
     { "code": "en", "label": "English" },
