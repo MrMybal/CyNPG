@@ -5,7 +5,7 @@ description: Enregistrer le guidage dans le périphérique et les commandes de l
 section: Manuel
 order: 4
 parent: overview
-sourceRevision: 2
+sourceRevision: 3
 ---
 
 ## L’hôte possède le périphérique {#ownership}
@@ -29,7 +29,7 @@ La séquence d’enregistrement est :
 5. Soumettre et attendre la fence côté hôte.
 6. Seulement avec `VkNpgCreateInfo::maxFramesInFlight > 0` : appeler `beginFrame(slot)` une fois par frame, après la fin de la frame qui a utilisé ce slot en dernier.
 
-Une tranche de compteur GPU contient un uint32 ; le compte est plafonné au maximum déclaré. Les offsets respectent l’alignement des storage buffers. Les allocations d’entrée/sortie couvrent le maximum. Un maxCount indirect nul sélectionne la capacité configurée.
+Une tranche de compteur GPU contient un uint32 ; le compte est plafonné au maximum déclaré. Les offsets respectent l’alignement des storage buffers. Les allocations d’entrée/sortie couvrent le maximum. Un maxCount indirect nul sélectionne la capacité configurée. Un appel indirect lance ses passes par `vkCmdDispatchIndirect` : son coût suit le compteur, pas la capacité.
 
 ## Transferts, gel et remise à zéro {#transfers}
 

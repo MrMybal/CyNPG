@@ -5,7 +5,7 @@ description: Build CPU or Vulkan targets and link them in your engine.
 section: Manual
 order: 1
 parent: overview
-revision: 3
+revision: 4
 ---
 
 ## Get the dependencies {#dependencies}
@@ -48,6 +48,6 @@ add_subdirectory(external/CyNPG)
 target_link_libraries(renderer PRIVATE cynpg::core)
 ```
 
-Enable Vulkan and link `cynpg::vk` for command recording. Tests and benchmarks default off when CyNPG is a subproject.
+Enable Vulkan and link `cynpg::vk` for command recording. Tests and benchmarks default off when CyNPG is a subproject. Several libraries based on CyNNL fit in one build: CyNPG checks and reuses a CyNNL (0.4.2 or later) that is already there, and never changes the application's `CYNNL_*` options.
 
-An installed CyNPG is a CMake package: `cmake --install <build> --prefix <prefix>` installs CyNPG and, from `CYNNL_DIR`, CyNNL into the same prefix. A consumer then calls `find_package(CyNPG 0.2 CONFIG REQUIRED)`, which finds CyNNL 0.4, links `cynpg::core` or `cynpg::vk`, and compiles shaders that `import cynpg;` with `cynnl_add_slang_shader(... INCLUDE_DIRS "${CYNPG_PUBLIC_SLANG_DIR}")`. The compiled programs are installed in `CYNPG_SPIRV_DIR` for a host built with `CYNPG_EMBED_SPIRV=OFF`. `tests/package` is a complete consumer. An engine that compiles the sources itself reads `docs/BuildManifest.md` and checks its conditions with `scripts/validate_cyngine.py`. The C++ runtime has no Node.js, Python, PyTorch or CUDA dependency.
+An installed CyNPG is a CMake package: `cmake --install <build> --prefix <prefix>` installs CyNPG and, from `CYNNL_DIR`, CyNNL into the same prefix. A consumer then calls `find_package(CyNPG 0.2 CONFIG REQUIRED)`, which finds CyNNL 0.4.2 or later, links `cynpg::core` or `cynpg::vk`, and compiles shaders that `import cynpg;` with `cynnl_add_slang_shader(... INCLUDE_DIRS "${CYNPG_PUBLIC_SLANG_DIR}")`. The compiled programs are installed in `CYNPG_SPIRV_DIR` for a host built with `CYNPG_EMBED_SPIRV=OFF`. `tests/package` is a complete consumer. An engine that compiles the sources itself reads `docs/BuildManifest.md` and checks its conditions with `scripts/validate_cyngine.py`. The C++ runtime has no Node.js, Python, PyTorch or CUDA dependency.

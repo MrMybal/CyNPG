@@ -5,7 +5,7 @@ description: Collecter les observations des rayons et mettre à jour avec Adam e
 section: Manuel
 order: 7
 parent: sampling
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Collecter les observations {#collect}
@@ -26,7 +26,7 @@ La radiance incidente peut provenir d’un cache tel que CyNRC. L’entraînemen
 
 ## KL pondérée et gradient de sortie {#objective}
 
-Le poids d’observation est une luminance divisée par sa PDF génératrice, puis bornée. La perte est `-w*log(qGuide+epsilon)`. Responsabilités et gradients analytiques utilisent log-sum-exp stable. Normalisation des directions, transformations de concentration et gardes sont différentiées de façon cohérente.
+Le poids d’importance d’une observation est sa luminance divisée par sa PDF génératrice. Il est divisé par la moyenne glissante de ces poids, puis borné à `maxTrainingWeight` : multiplier la radiance par une constante ne change rien, donc des unités relatives, des unités physiques et n’importe quelle exposition entraînent le même guide. La moyenne part du premier lot, suit `trainingWeightDecay`, ignore les pas vides ou gelés, et repart de zéro après un chargement ou une remise à zéro. La perte est `-w*log(qGuide+epsilon)`. Responsabilités et gradients analytiques utilisent log-sum-exp stable. Normalisation des directions, transformations de concentration et gardes sont différentiées de façon cohérente.
 
 Le réseau utilise `LossType::External` : CyNPG calcule lui-même dL/dSortie et le transmet à l’API d’entraînement en deux temps de CyNNL :
 
@@ -38,6 +38,6 @@ Le gradient réseau obtenu est le gradient KL moyen du lot. La session CPU appel
 
 ## Mettre à jour et inspecter {#update}
 
-Adam et EMA appartiennent à CyNNL ; CyNPG ne réimplémente ni optimiseur ni réseau. `TrainStats` fournit KL moyenne avant mise à jour, poids moyen et nombre d’échantillons.
+Adam et EMA appartiennent à CyNNL ; CyNPG ne réimplémente ni optimiseur ni réseau. `TrainStats` fournit KL moyenne avant mise à jour, poids moyen, nombre d’échantillons et `weightScale`, la moyenne glissante par laquelle les poids ont été divisés. Sur GPU, `VkNpgSession::weightMeanBuffer()` contient cette moyenne.
 
 Séparez capacités d’entraînement et d’inférence. Bornez uniquement les poids/gradients d’apprentissage, jamais l’estimateur de rendu. L’EMA convient aux requêtes de rendu ; l’entraînement calcule son gradient à partir des prédictions maîtres.

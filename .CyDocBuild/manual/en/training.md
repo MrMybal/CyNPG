@@ -5,7 +5,7 @@ description: Collect ray observations and update through CyNNL Adam and EMA.
 section: Manual
 order: 7
 parent: sampling
-revision: 1
+revision: 2
 ---
 
 ## Collect observations {#collect}
@@ -26,7 +26,7 @@ Samples may use incident radiance supplied by a radiance cache such as CyNRC. Tr
 
 ## Weighted KL and output gradient {#objective}
 
-The observation weight is clipped luminance divided by its generating PDF. The loss is `-w*log(qGuide+epsilon)`. Responsibilities and analytic gradients use stable log-sum-exp. Direction normalization, concentration transforms and their guards are differentiated consistently.
+The importance weight of an observation is its luminance divided by its generating PDF. It is divided by the running mean of these weights, then capped to `maxTrainingWeight`: multiplying the radiance by a constant changes nothing, so relative units, physical units and any exposure train the same guide. The mean starts from the first batch, follows `trainingWeightDecay`, ignores empty and frozen steps, and starts again with an upload or a reset. The loss is `-w*log(qGuide+epsilon)`. Responsibilities and analytic gradients use stable log-sum-exp. Direction normalization, concentration transforms and their guards are differentiated consistently.
 
 The network uses `LossType::External`: CyNPG computes dL/dOutput itself and hands it to CyNNL's split training API:
 
@@ -38,6 +38,6 @@ The resulting network gradient is the batch-mean KL gradient. The CPU session ca
 
 ## Update and inspect {#update}
 
-Adam and EMA belong to CyNNL; CyNPG does not implement a second optimizer or neural network. `TrainStats` provides pre-update mean KL, mean weight and the sample count.
+Adam and EMA belong to CyNNL; CyNPG does not implement a second optimizer or neural network. `TrainStats` provides pre-update mean KL, mean weight, the sample count and `weightScale`, the running mean the weights were divided by. On the GPU, `VkNpgSession::weightMeanBuffer()` holds that mean.
 
 Keep training and inference capacities separate. Clip learning weights/gradients only, never the rendering estimator. Repeatedly querying with EMA is appropriate for rendering; training uses master predictions to compute its gradient.

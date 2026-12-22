@@ -5,7 +5,7 @@ description: Compiler les cibles CPU ou Vulkan et les lier au moteur.
 section: Manuel
 order: 1
 parent: overview
-sourceRevision: 3
+sourceRevision: 4
 ---
 
 ## Récupérer les dépendances {#dependencies}
@@ -48,6 +48,6 @@ add_subdirectory(external/CyNPG)
 target_link_libraries(renderer PRIVATE cynpg::core)
 ```
 
-Activez Vulkan et liez `cynpg::vk` pour enregistrer les commandes. Tests et benchmarks sont désactivés par défaut quand CyNPG est un sous-projet.
+Activez Vulkan et liez `cynpg::vk` pour enregistrer les commandes. Tests et benchmarks sont désactivés par défaut quand CyNPG est un sous-projet. Plusieurs bibliothèques bâties sur CyNNL tiennent dans un même build : CyNPG vérifie et réutilise un CyNNL (0.4.2 ou plus récent) déjà présent, et ne modifie jamais les options `CYNNL_*` de l’application.
 
-Un CyNPG installé est un paquet CMake : `cmake --install <build> --prefix <préfixe>` installe CyNPG et, depuis `CYNNL_DIR`, CyNNL dans le même préfixe. Un consommateur appelle alors `find_package(CyNPG 0.2 CONFIG REQUIRED)`, qui trouve CyNNL 0.4, lie `cynpg::core` ou `cynpg::vk`, et compile les shaders qui font `import cynpg;` avec `cynnl_add_slang_shader(... INCLUDE_DIRS "${CYNPG_PUBLIC_SLANG_DIR}")`. Les programmes compilés sont installés dans `CYNPG_SPIRV_DIR` pour un hôte construit avec `CYNPG_EMBED_SPIRV=OFF`. `tests/package` est un consommateur complet. Un moteur qui compile lui-même les sources lit `docs/BuildManifest.md` et vérifie ses conditions avec `scripts/validate_cyngine.py`. Le runtime C++ ne dépend ni de Node.js, ni de Python, PyTorch ou CUDA.
+Un CyNPG installé est un paquet CMake : `cmake --install <build> --prefix <préfixe>` installe CyNPG et, depuis `CYNNL_DIR`, CyNNL dans le même préfixe. Un consommateur appelle alors `find_package(CyNPG 0.2 CONFIG REQUIRED)`, qui trouve CyNNL 0.4.2 ou plus récent, lie `cynpg::core` ou `cynpg::vk`, et compile les shaders qui font `import cynpg;` avec `cynnl_add_slang_shader(... INCLUDE_DIRS "${CYNPG_PUBLIC_SLANG_DIR}")`. Les programmes compilés sont installés dans `CYNPG_SPIRV_DIR` pour un hôte construit avec `CYNPG_EMBED_SPIRV=OFF`. `tests/package` est un consommateur complet. Un moteur qui compile lui-même les sources lit `docs/BuildManifest.md` et vérifie ses conditions avec `scripts/validate_cyngine.py`. Le runtime C++ ne dépend ni de Node.js, ni de Python, PyTorch ou CUDA.

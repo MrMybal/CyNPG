@@ -5,7 +5,7 @@ description: Select network shapes, batch capacities and estimator controls.
 section: Manual
 order: 2
 parent: overview
-revision: 1
+revision: 2
 ---
 
 ## Presets {#presets}
@@ -28,8 +28,12 @@ Set `NpgConfig::bounds` to finite, nondegenerate world-space bounds. Queries con
 
 Each query occupies 32 bytes. Each training sample occupies 64 bytes. GPU output is a flat sample-major array of `count*lobeCount` 32-byte lobes. This output differs from the CPU `VmfMixture` structure. Check device storage/dispatch limits and available memory when choosing capacities.
 
+A Vulkan session keeps `maxInferBatchSize*(inputs+outputs)` floats of scratch for batched queries: about 159 MB at the default capacity. A host that only evaluates the guide in its own shaders sets `VkNpgCreateInfo::batchedQueries=false` and keeps none of it (194 MB of device memory become 35 MB); `recordQueryGuide*` is refused then.
+
 ## Learning controls {#controls}
 
-Defaults: `alpha=.5`, `kappaMax=500`, `gradientClip=100`, `maxTrainingWeight=100`, `learningRate=.01`, `emaDecay=.9`, `initialKappa=16`, `seed=42`.
+Defaults: `alpha=.5`, `kappaMax=500`, `gradientClip=100`, `maxTrainingWeight=100`, `normalizeTrainingWeight=true`, `trainingWeightDecay=.9`, `learningRate=.01`, `emaDecay=.9`, `initialKappa=16`, `seed=42`.
+
+Training weights are relative to their running mean, so the guide learns the same thing in any unit or exposure of the radiance: `maxTrainingWeight` is a contrast, 100 times the mean observation. `trainingWeightDecay` sets how many steps the mean spans. `normalizeTrainingWeight=false` restores the absolute weights of CyNPG 0.2, which only suit radiance around 1. See [weighted KL](doc:training#objective).
 
 Alpha must stay in [0.25,0.75]. Training clamps change the learned proposal; they must never clamp the rendering throughput. Read the [sampling contract](doc:sampling#mis) before changing estimator logic.

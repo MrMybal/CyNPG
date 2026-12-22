@@ -5,7 +5,7 @@ description: Record guiding in an externally owned device and command buffer.
 section: Manual
 order: 4
 parent: overview
-revision: 2
+revision: 3
 ---
 
 ## Own the device in the host {#ownership}
@@ -29,7 +29,7 @@ The recording sequence is:
 5. Submit and fence in the host.
 6. Only with `VkNpgCreateInfo::maxFramesInFlight > 0`: call `beginFrame(slot)` once per frame, after the frame that last used that slot has completed.
 
-A GPU count slice contains one uint32; the count is capped to the declared maximum. Slice offsets obey storage-buffer alignment. Input/output allocations cover the maximum count. An indirect maxCount of zero selects the configured capacity.
+A GPU count slice contains one uint32; the count is capped to the declared maximum. Slice offsets obey storage-buffer alignment. Input/output allocations cover the maximum count. An indirect maxCount of zero selects the configured capacity. An indirect call dispatches its passes with `vkCmdDispatchIndirect`: its cost follows the counter, not the capacity.
 
 ## Transfers, freezing and reset {#transfers}
 

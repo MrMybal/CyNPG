@@ -5,7 +5,7 @@ description: Choisir le réseau, les capacités et les paramètres de l’estima
 section: Manuel
 order: 2
 parent: overview
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Presets {#presets}
@@ -28,8 +28,12 @@ Définissez `NpgConfig::bounds` avec des bornes monde finies et non dégénéré
 
 Une requête occupe 32 octets et un échantillon d’entraînement 64. La sortie GPU est un tableau plat de `count*lobeCount` lobes de 32 octets, ordonné par échantillon. Elle diffère de la structure CPU `VmfMixture`. Vérifiez limites de stockage/dispatch et mémoire disponible en choisissant les capacités.
 
+Une session Vulkan garde `maxInferBatchSize*(entrées+sorties)` flottants de travail pour les requêtes par lots : environ 159 Mo avec la capacité par défaut. Un hôte qui n’évalue le guide que dans ses propres shaders choisit `VkNpgCreateInfo::batchedQueries=false` et n’en garde rien (194 Mo de mémoire du périphérique deviennent 35 Mo) ; `recordQueryGuide*` est alors refusé.
+
 ## Réglages d’apprentissage {#controls}
 
-Valeurs par défaut : `alpha=.5`, `kappaMax=500`, `gradientClip=100`, `maxTrainingWeight=100`, `learningRate=.01`, `emaDecay=.9`, `initialKappa=16`, `seed=42`.
+Valeurs par défaut : `alpha=.5`, `kappaMax=500`, `gradientClip=100`, `maxTrainingWeight=100`, `normalizeTrainingWeight=true`, `trainingWeightDecay=.9`, `learningRate=.01`, `emaDecay=.9`, `initialKappa=16`, `seed=42`.
+
+Les poids d’entraînement sont relatifs à leur moyenne glissante : le guide apprend la même chose quelle que soit l’unité ou l’exposition de la radiance, et `maxTrainingWeight` est un contraste, 100 fois l’observation moyenne. `trainingWeightDecay` fixe le nombre de pas couverts par la moyenne. `normalizeTrainingWeight=false` rétablit les poids absolus de CyNPG 0.2, adaptés seulement à une radiance proche de 1. Voir la [KL pondérée](doc:training#objective).
 
 Alpha reste dans [0.25,0.75]. Les clamps d’entraînement modifient la proposition apprise ; ils ne doivent jamais borner le throughput de rendu. Lisez le [contrat d’échantillonnage](doc:sampling#mis) avant de changer l’estimateur.
