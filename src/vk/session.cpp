@@ -46,6 +46,7 @@ struct VkNpgSession::Impl : HostAllocated {
     GpuBuffer guides; // InlineGuide EMA at 0, master at 256 (deviceAddressBuffers only)
     InlineEvalDescBuffer descEma, descMaster;
     uint32_t framesInFlight = 0;
+    bool batchedQueries = true; // false: no queryFeatures, predictions, countQuery nor unpack
     bool initialized = false;
     Status upload(VkCommandBuffer cmd, const CpuNetwork& cpu, const StagingRange& staging) {
         if (!cmd)
@@ -114,6 +115,9 @@ struct VkNpgSession::Impl : HostAllocated {
     }
     Status query(VkCommandBuffer cmd, BufferSlice in, BufferSlice out, BufferSlice count,
                  uint32_t n, bool indirect) {
+        if (!batchedQueries)
+            return invalid("the session was created without batched queries "
+                           "(VkNpgCreateInfo::batchedQueries)");
         if (auto s = ready(cmd); !s)
             return s;
         if (n > config.maxInferBatchSize)
@@ -221,15 +225,17 @@ Result<VkNpgSession> VkNpgSession::create(const VkContext& ctx, const VkNpgCreat
     const auto& c = info.config;
     const auto& limits = ctx.limits();
     const uint64_t range = limits.maxStorageBufferRange;
-    if (uint64_t(c.maxInferBatchSize) * c.lobeCount() * sizeof(VmfLobe) > range ||
-        uint64_t(c.maxInferBatchSize) * c.outputDim() * 4 > range ||
-        uint64_t(c.maxInferBatchSize) * sizeof(GuideQuery) > range)
+    if (info.batchedQueries &&
+        (uint64_t(c.maxInferBatchSize) * c.lobeCount() * sizeof(VmfLobe) > range ||
+         uint64_t(c.maxInferBatchSize) * c.outputDim() * 4 > range ||
+         uint64_t(c.maxInferBatchSize) * sizeof(GuideQuery) > range))
         return invalid("batch capacity exceeds maxStorageBufferRange; split queries into smaller "
                        "batches");
     auto p = std::make_unique<Impl>();
     p->ctx = ctx;
     p->config = c;
     p->framesInFlight = info.maxFramesInFlight;
+    p->batchedQueries = info.batchedQueries;
     VkNetworkCreateInfo ni;
     auto nc = makeNetworkConfig(c);
     if (!nc)
@@ -263,8 +269,9 @@ Result<VkNpgSession> VkNpgSession::create(const VkContext& ctx, const VkNpgCreat
         return s;
     if (auto s = pass(p->prepare, "cynpg_prepare_queries", 5, sizeof(QueryPC)); !s)
         return s;
-    if (auto s = pass(p->unpack, "cynpg_unpack_lobes", 5, sizeof(QueryPC)); !s)
-        return s;
+    if (info.batchedQueries)
+        if (auto s = pass(p->unpack, "cynpg_unpack_lobes", 5, sizeof(QueryPC)); !s)
+            return s;
     if (auto s = pass(p->kl, "cynpg_kl_gradients", 4, sizeof(KlPC)); !s)
         return s;
     auto alloc = [&](GpuBuffer& b, uint64_t bytes, VkBufferUsageFlags extra = 0) -> Status {
@@ -278,17 +285,23 @@ Result<VkNpgSession> VkNpgSession::create(const VkContext& ctx, const VkNpgCreat
         b = std::move(r).value();
         return {};
     };
-    if (auto s = alloc(p->queryFeatures, uint64_t(c.maxInferBatchSize) * p->net.inputDim() * 4); !s)
-        return s;
-    if (auto s = alloc(p->predictions, uint64_t(c.maxInferBatchSize) * c.outputDim() * 4); !s)
-        return s;
+    if (info.batchedQueries) {
+        const uint64_t queries = c.maxInferBatchSize;
+        if (auto s = alloc(p->queryFeatures, queries * p->net.inputDim() * 4); !s)
+            return s;
+        if (auto s = alloc(p->predictions, queries * c.outputDim() * 4); !s)
+            return s;
+        if (auto s = alloc(p->countQuery, 64, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT); !s)
+            return s;
+    }
     if (auto s = alloc(p->trainFeatures, uint64_t(c.maxTrainBatchSize) * p->net.inputDim() * 4); !s)
         return s;
     if (auto s = alloc(p->gradients, uint64_t(c.maxTrainBatchSize) * c.outputDim() * 4); !s)
         return s;
-    for (auto* b : {&p->countQuery, &p->countTrain, &p->dummy})
-        if (auto s = alloc(*b, 64, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT); !s)
-            return s;
+    if (auto s = alloc(p->countTrain, 64, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT); !s)
+        return s;
+    if (auto s = alloc(p->dummy, 64); !s)
+        return s;
     auto ema = InlineEvalDescBuffer::create(ctx, p->net, true);
     if (!ema)
         return ema.status();

@@ -431,6 +431,60 @@ void coopVecInlineTest(Host& h) {
     std::cout << "PASS CoopVec inline path, before and after training (train backend="
               << cynnl::executionBackendName(session.network().activeTrainBackend()) << ")\n";
 }
+// A host that only evaluates the guide in its shaders keeps no scratch for batched queries.
+void inlineOnlyTest(Host& h) {
+    NpgConfig c; // the default capacity: 1,048,576 queries
+    cynpg::vk::VkNpgCreateInfo info{c};
+    info.deviceAddressBuffers = h.addressDevice();
+    const auto allocated = [&] { return h.ctx().deviceMemoryStats().allocatedBytes; };
+    const uint64_t start = allocated();
+    auto batched = take(cynpg::vk::VkNpgSession::create(h.ctx(), info));
+    const uint64_t batchedBytes = allocated() - start;
+    info.batchedQueries = false;
+    auto session = take(cynpg::vk::VkNpgSession::create(h.ctx(), info));
+    const uint64_t inlineBytes = allocated() - start - batchedBytes;
+    const uint64_t scratch = uint64_t(c.maxInferBatchSize) *
+                             (session.network().inputDim() + session.network().outputDim()) * 4;
+    std::cout << "  device memory for " << c.maxInferBatchSize << " queries: " << batchedBytes
+              << " bytes, inline only: " << inlineBytes << " bytes\n";
+    require(inlineBytes + scratch <= batchedBytes, "inline only: no batched query scratch");
+    must(batched.initialize(h.queue(), h.pool()));
+    must(session.initialize(h.queue(), h.pool()));
+    // Training and the inline network are those of the batched session.
+    std::vector<TrainingSample> ts(64);
+    for (uint32_t i = 0; i < ts.size(); ++i)
+        ts[i] = {{{-1.5f + 3.f * i / 64, 1, .2f}, 0, {0, 1, 0}, 1},
+                 normalize({.3f, .5f, -.2f}),
+                 .2f,
+                 {1, 1, 1},
+                 0};
+    auto tb = h.upload(ts), count = h.upload(std::vector<uint32_t>{40});
+    auto qb = h.upload(std::vector<GuideQuery>(4)), lb = h.buffer(4 * 4 * sizeof(VmfLobe));
+    h.submit([&](VkCommandBuffer cmd) {
+        require(
+            !session.recordQueryGuide(cmd, qb.slice(), lb.slice(), 4) &&
+                !session.recordQueryGuideIndirect(cmd, qb.slice(), lb.slice(), count.slice(), 4),
+            "inline only: batched queries are refused");
+        for (auto* s : {&batched, &session}) {
+            must(s->recordTrainStep(cmd, tb.slice(), 64));
+            must(s->recordTrainStep(cmd, tb.slice(), count.slice(), 64));
+        }
+    });
+    auto a = take(makeInitialNetwork(c)), b = take(makeInitialNetwork(c));
+    must(batched.downloadToCpu(h.queue(), h.pool(), a));
+    must(session.downloadToCpu(h.queue(), h.pool(), b));
+    // The order of the GPU's gradient sums varies between runs: equal within rounding.
+    for (size_t i = 0; i < a.mlpEmaParams().size(); ++i)
+        near(b.mlpEmaParams()[i], a.mlpEmaParams()[i], 1e-5, "inline only: the same MLP");
+    for (size_t i = 0; i < a.encEmaParams().size(); ++i)
+        near(b.encEmaParams()[i], a.encEmaParams()[i], 1e-5, "inline only: the same encoding");
+    require(take(session.readStepCount(h.queue(), h.pool())) == 2, "inline only: two steps");
+    const auto bindings = session.inlineBindings();
+    require(bindings.desc.valid() && bindings.weightsHalf.valid() &&
+                (session.inlineGuideAddress() != 0) == info.deviceAddressBuffers,
+            "inline only: inline access");
+    std::cout << "PASS inline-only session: no batched query scratch, same training\n";
+}
 // Record forms (nothing submitted by CyNPG), frozen weights and reset to a known state.
 void recordFormsTest(Host& h) {
     NpgConfig c;
@@ -763,6 +817,7 @@ int run(Host& h, const std::vector<std::string>& names) {
         {"coopmat", coopMatSessionTest},
         {"coopvec", coopVecInlineTest},
         {"indirect", indirectWorkTest},
+        {"inline-only", inlineOnlyTest},
         {"record-forms", recordFormsTest},
         {"robustness", robustnessTest},
         {"door", doorTest},

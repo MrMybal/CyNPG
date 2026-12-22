@@ -32,6 +32,10 @@ Distribution des sources. Aucun statut stable, alpha ou bêta n’a été établ
   capacité : 194 invocations de shader au lieu de 131 137 pour 17 requêtes dans une capacité de
   65 536. Mêmes résultats. Un programme requis de plus, `cynpg_indirect_dispatch` : un hôte qui livre
   lui-même le SPIR-V doit l’ajouter.
+- **O2.** Nouveau `VkNpgCreateInfo::batchedQueries` (`true` par défaut, sans changement). `false`,
+  pour un hôte qui n’évalue le guide que dans ses propres shaders, n’alloue aucun tampon de requêtes
+  par lots : 35 Mo de mémoire du périphérique au lieu de 194 Mo pour la configuration par défaut.
+  `recordQueryGuide*` est alors refusé ; l’entraînement et les requêtes inline ne changent pas.
 
 ## Changements depuis 0.1.0
 

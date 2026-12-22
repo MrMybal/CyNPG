@@ -29,6 +29,10 @@ Source distribution. No stable/alpha/beta designation has been established.
   its own passes with `vkCmdDispatchIndirect`, sized by the count instead of the capacity: 194 shader
   invocations instead of 131,137 for 17 queries in a 65,536 capacity. Same results. One more required
   program, `cynpg_indirect_dispatch`: a host that ships the SPIR-V itself must add it.
+- **O2.** New `VkNpgCreateInfo::batchedQueries` (default `true`, unchanged). `false`, for a host that
+  only evaluates the guide in its own shaders, keeps no scratch for batched queries: 35 MB of device
+  memory instead of 194 MB for the default configuration. `recordQueryGuide*` is refused then;
+  training and inline queries do not change.
 
 ## Changes from 0.1.0
 
