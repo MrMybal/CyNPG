@@ -18,4 +18,6 @@
 CYNPG_PROGRAM(cynpg_indirect_dispatch, "indirect_dispatch.slang", "BuildGuideDispatch", "spirv_1_6", "", "")
 CYNPG_PROGRAM(cynpg_prepare_queries, "queries.slang", "PrepareGuideQueries", "spirv_1_6", "", "")
 CYNPG_PROGRAM(cynpg_unpack_lobes, "queries.slang", "UnpackVmfLobes", "spirv_1_6", "", "")
+CYNPG_PROGRAM(cynpg_weight_sums, "weights.slang", "SumTrainingWeights", "spirv_1_6", "", "")
+CYNPG_PROGRAM(cynpg_weight_mean, "weights.slang", "UpdateWeightMean", "spirv_1_6", "", "")
 CYNPG_PROGRAM(cynpg_kl_gradients, "kl.slang", "ComputeKlOutputGradients", "spirv_1_6", "", "")

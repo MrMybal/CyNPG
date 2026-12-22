@@ -68,6 +68,28 @@ The network therefore receives the batch-mean KL gradient `g/N`, exactly what th
 convention `2*(prediction-target)/(N*D)` (checked by the CPU parity test).
 A sample whose prediction or gradient is not finite contributes a zero gradient.
 
+## Training weights and exposure
+
+The weight of an observation is its importance weight `w_i = luminance(L_i) / pdf_i`. Its unit is the
+radiance's, so a fixed cap on `w_i` learns nothing from a scene in physical units, where every weight
+exceeds it. The loss therefore uses `min(w_i / m, maxTrainingWeight)`, where `m` is a running mean:
+
+```
+A <- d*A + (1-d)*mean_batch(w)     Z <- d*Z + (1-d)     m = A/Z     (A = Z = 0 at first)
+```
+
+`Z` removes the bias of the zero start: the first step already uses its own batch mean. Multiplying
+the radiance by a constant multiplies `w_i` and `m` alike and leaves every gradient unchanged
+(bit-identical for a power of two).
+
+* `m` averages `w`, not the luminance: `w` is what the cap applies to, and its mean estimates the
+  incident light whatever the proposal that drew the directions.
+* The mean is arithmetic, over the uncapped weights and every row of the batch (an invalid one counts
+  as 0). A log or capped mean would follow the dim majority and cap the rare bright samples the guide
+  must learn from.
+* `m = 0` (nothing lit yet) gives zero weights. An empty or frozen step leaves `A` and `Z` unchanged;
+  an upload or a reset clears them, so the state still depends only on the configuration and the seed.
+
 ## Sampling contract
 
 Choose the guide with probability alpha, otherwise the continuous BSDF proposal.

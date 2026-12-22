@@ -33,6 +33,16 @@ Source distribution. No stable/alpha/beta designation has been established.
   only evaluates the guide in its own shaders, keeps no scratch for batched queries: 35 MB of device
   memory instead of 194 MB for the default configuration. `recordQueryGuide*` is refused then;
   training and inline queries do not change.
+- **A1. Training results change.** The training weights (luminance / pdf) are divided by their
+  running mean before `maxTrainingWeight` caps them. In 0.2 a scene in physical units drove nearly
+  every weight into the cap and the guide learned nothing; the same samples now give the same guide
+  at any exposure. `maxTrainingWeight` becomes a contrast: 100 is a hundred times the mean
+  observation. New `NpgConfig::normalizeTrainingWeight` (default `true`; `false` gives the weights of
+  0.2) and `trainingWeightDecay` (0.9 per step), `TrainStats::weightScale`,
+  `VkNpgSession::weightMeanBuffer()`, `importanceWeight()`, a `mean` parameter (default 1) on
+  `trainingWeight()` / `cynpgTrainingWeight()`, and `cynpgImportanceWeight()` /
+  `cynpgNormalizedWeight()` in Slang. `TrainStats::meanKl` and `meanWeight` use the new weights. Two
+  more required programs, `cynpg_weight_sums` and `cynpg_weight_mean`.
 
 ## Changes from 0.1.0
 

@@ -57,6 +57,8 @@ slangc shaders/kernels/<source> -target spirv -stage compute -entry <entry point
 | `cynpg_indirect_dispatch.spv` | `indirect_dispatch.slang` | `BuildGuideDispatch` | `spirv_1_6` | — |
 | `cynpg_prepare_queries.spv` | `queries.slang` | `PrepareGuideQueries` | `spirv_1_6` | — |
 | `cynpg_unpack_lobes.spv` | `queries.slang` | `UnpackVmfLobes` | `spirv_1_6` | — |
+| `cynpg_weight_sums.spv` | `weights.slang` | `SumTrainingWeights` | `spirv_1_6` | — |
+| `cynpg_weight_mean.spv` | `weights.slang` | `UpdateWeightMean` | `spirv_1_6` | — |
 | `cynpg_kl_gradients.spv` | `kl.slang` | `ComputeKlOutputGradients` | `spirv_1_6` | — |
 
 Every name starts with `cynpg_`, so CyNPG's and CyNNL's `.spv` files can share one directory. A host

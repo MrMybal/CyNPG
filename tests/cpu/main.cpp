@@ -284,6 +284,64 @@ void sessionTests() {
         require(cynnl::computeEncodingOutputDim(cfg.encoding) % 16 == 0, "aligned encoding");
     }
 }
+// What the guide learns must not depend on the unit of the radiance: the same scene in relative
+// units, in physical ones (a sun or a lamp in cd/m2) or underexposed. The observations come from
+// uniform directions, so the bright lobe is only visible in the weights: a guide whose weights all
+// reach the cap learns a uniform distribution.
+void exposureTests() {
+    NpgConfig c;
+    c.preset = Preset::Lite;
+    c.liteTriangleWave = true;
+    c.initialKappa = 10;
+    c.maxInferBatchSize = 1024;
+    c.maxTrainBatchSize = 512;
+    c.learningRate = .006f;
+    VmfMixture target;
+    target.count = 1;
+    target.lobes[0] = {normalize({.8f, .2f, 1}), 18, 1, {}};
+    const GuideQuery q{{-.7f, 1, .1f}, 0, {0, 0, 1}, 1};
+    const std::array<GuideQuery, 1> queries{q};
+    const auto learn = [&](float exposure) {
+        auto session = take(CpuNpgSession::create(c));
+        Rng rng(4321);
+        std::vector<TrainingSample> samples(512);
+        for (int step = 0; step < 240; ++step) {
+            for (auto& t : samples) {
+                const auto s = uniformSphere(rng);
+                const float l =
+                    exposure * float(cynpgEvalVmfMixturePdf(target, s.direction) + .001);
+                t = {q, s.direction, s.pdf, {l, l, l}, 0};
+            }
+            require(bool(session.trainStep(samples)), "exposure train step");
+        }
+        std::array<VmfMixture, 1> guide;
+        require(bool(session.queryGuide(queries, guide)), "exposure query");
+        return guide[0];
+    };
+    const auto reduction = [&](const VmfMixture& guide) {
+        Rng rng(77);
+        Moments base, guided;
+        for (int i = 0; i < 100000; ++i) {
+            const auto b = uniformSphere(rng);
+            base.add(cynpgEvalVmfMixturePdf(target, b.direction) / b.pdf);
+            const auto g = cynpgSampleGuidedMis(
+                guide, uniformSphere, [](Vec3) { return 1 / (4 * pi); }, .75f, rng);
+            guided.add(cynpgEvalVmfMixturePdf(target, g.direction) / g.pdf);
+        }
+        near(guided.mean(), 1, 6 * guided.error(), "exposure: guided integral");
+        return base.variance() / guided.variance();
+    };
+    const auto reference = learn(1);
+    for (float exposure : {std::ldexp(1.f, 20), std::ldexp(1.f, -20)}) {
+        const auto guide = learn(exposure);
+        const double ratio = reduction(guide);
+        std::cout << "  radiance x " << exposure << ": variance reduction " << ratio << "x\n";
+        require(ratio > 3, "the guide finds the bright lobe whatever the exposure");
+        for (uint32_t k = 0; k < guide.count; ++k)
+            require(std::memcmp(&guide.lobes[k], &reference.lobes[k], sizeof(VmfLobe)) == 0,
+                    "the guide does not depend on the exposure");
+    }
+}
 void sceneTests() {
     scene::DoorScene s;
     auto wall = scene::intersect(s, {-1, 1, .8f}, {1, 0, 0});
@@ -426,12 +484,13 @@ void robustnessTests() {
 } // namespace
 int main() {
     int failures = 0;
-    for (auto test : std::array<std::pair<const char*, void (*)()>, 7>{
+    for (auto test : std::array<std::pair<const char*, void (*)()>, 8>{
              {{"vMF normalization and sampling", pdfTests},
               {"KL finite differences and output gradient", gradientTests},
               {"CyNNL split training vs 0.2 pseudo-targets", splitTrainingTests},
               {"defensive MIS unbiasedness", unbiasedTests},
               {"CyNNL online training", sessionTests},
+              {"exposure-independent training", exposureTests},
               {"indirect door scene", sceneTests},
               {"robustness, Ultra and parallel rendering", robustnessTests}}}) {
         auto start = std::chrono::steady_clock::now();

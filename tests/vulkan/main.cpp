@@ -246,7 +246,7 @@ void sessionTest(Host& h, cynnl::ExecutionBackend train) {
                 std::vector<float> expected(od);
                 computeKlOutputGradient(std::span<const float>(fp).subspan(i * od, od),
                                         c.lobeCount(), ts[i].direction,
-                                        trainingWeight(ts[i].incidentRadiance, ts[i].generatingPdf),
+                                        1, // equal weights: each one is their mean
                                         expected, c.gradientClip);
                 for (uint32_t j = 0; j < od; ++j) {
                     near(actual[i * od + j], fp[i * od + j], outTol, "split forward outputs");
@@ -484,6 +484,143 @@ void inlineOnlyTest(Host& h) {
                 (session.inlineGuideAddress() != 0) == info.deviceAddressBuffers,
             "inline only: inline access");
     std::cout << "PASS inline-only session: no batched query scratch, same training\n";
+}
+// Training does not depend on the unit of the radiance: the same samples 2^20 times brighter give
+// bit-identical gradients. The running mean of the weights follows the CPU formula, ignores empty
+// and frozen steps, and starts again with the network.
+void exposureTest(Host& h) {
+    constexpr uint32_t n = 700, second = 300;
+    constexpr float exposure = 1048576;
+    NpgConfig c;
+    c.preset = Preset::Balanced;
+    c.maxInferBatchSize = 1024;
+    c.maxTrainBatchSize = 1024;
+    c.trainingWeightDecay = .75f;
+    const auto create = [&](const NpgConfig& config) {
+        auto s = take(cynpg::vk::VkNpgSession::create(
+            h.ctx(), {config, cynnl::ExecutionBackend::GpuFp16, cynnl::ExecutionBackend::GpuFp16}));
+        must(s.initialize(h.queue(), h.pool()));
+        return s;
+    };
+    const auto fetch = [&](const cynnl::vk::BufferSlice& src, size_t count) {
+        auto staging = h.buffer(count * 4);
+        h.submit([&](VkCommandBuffer cmd) {
+            h.ctx().barrierComputeToTransfer(cmd);
+            const VkBufferCopy copy{src.offset, 0, count * 4};
+            h.ctx().table().vkCmdCopyBuffer(cmd, src.buffer, staging.handle(), 1, &copy);
+        });
+        return h.read<float>(staging, count);
+    };
+    // Mostly dim, one direction in twenty hundreds of times brighter; four invalid samples.
+    Rng rng(909);
+    std::vector<TrainingSample> dim(n);
+    for (auto& t : dim) {
+        const float l = rng.uniform() < .05f ? 300 + 100 * rng.uniform() : .5f * rng.uniform();
+        t = {{{3 * rng.uniform() - 1.5f, 2 * rng.uniform(), rng.uniform() - .5f}, 0, {0, 1, 0}, 1},
+             normalize({rng.uniform() - .5f, rng.uniform() - .5f, rng.uniform() - .5f}),
+             .05f + rng.uniform(),
+             {l, .5f * l, .25f * l},
+             0};
+    }
+    dim[70].incidentRadiance.x = std::numeric_limits<float>::quiet_NaN();
+    dim[71].generatingPdf = 0;
+    dim[72].direction = {0, 0, 2};
+    dim[73].incidentRadiance = {-5, 0, 0};
+    auto bright = dim;
+    for (auto& t : bright)
+        t.incidentRadiance = t.incidentRadiance * exposure;
+    const auto valid = [](const TrainingSample& t) {
+        return std::abs(dot(t.direction, t.direction) - 1) <= 1e-3f;
+    };
+    const auto mean = [&](uint32_t count) {
+        double sum = 0;
+        for (uint32_t i = 0; i < count; ++i)
+            sum +=
+                valid(dim[i]) ? importanceWeight(dim[i].incidentRadiance, dim[i].generatingPdf) : 0;
+        return sum / count;
+    };
+    auto a = create(c), b = create(c);
+    auto da = h.upload(dim), db = h.upload(bright), count = h.upload(std::vector<uint32_t>{second});
+    h.submit([&](VkCommandBuffer cmd) {
+        must(a.recordTrainStep(cmd, da.slice(), n));
+        must(b.recordTrainStep(cmd, db.slice(), n));
+    });
+    const uint32_t od = c.outputDim();
+    const auto ga = fetch(a.outputGradientsBuffer(), size_t(n) * od);
+    const auto gb = fetch(b.outputGradientsBuffer(), size_t(n) * od);
+    require(ga == gb, "GPU gradients do not depend on the exposure");
+    const auto ma = fetch(a.weightMeanBuffer(), 4), mb = fetch(b.weightMeanBuffer(), 4);
+    near(ma[2], mean(n), 1e-5, "GPU running mean of the weights: first batch");
+    require(mb[2] == exposure * ma[2] && mb[1] == ma[1], "the mean follows the exposure");
+    // The gradients themselves, against the CPU with the same normalization and cap.
+    const auto outputs = fetch(a.trainOutputsBuffer(), size_t(n) * od);
+    uint32_t capped = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        const double w = valid(dim[i])
+                             ? trainingWeight(dim[i].incidentRadiance, dim[i].generatingPdf,
+                                              c.maxTrainingWeight, 1e-12f, mean(n))
+                             : 0;
+        capped += w == c.maxTrainingWeight ? 1u : 0u;
+        std::vector<float> expected(od);
+        if (w > 0)
+            computeKlOutputGradient(std::span<const float>(outputs).subspan(size_t(i) * od, od),
+                                    c.lobeCount(), dim[i].direction, w, expected, c.gradientClip);
+        for (uint32_t j = 0; j < od; ++j)
+            near(double(n) * ga[size_t(i) * od + j], expected[j], 1e-3,
+                 "normalized KL output gradient");
+    }
+    require(capped < n / 50, "the cap keeps the contrast of the bright samples");
+    // Exponential mean over an indirect step; nothing moves on an empty or a frozen one.
+    const auto expected = [&] {
+        const double d = c.trainingWeightDecay;
+        return (d * mean(n) + mean(second)) / (d + 1);
+    }();
+    h.submit([&](VkCommandBuffer cmd) {
+        must(a.recordTrainStep(cmd, da.slice(), count.slice(), 1024 - 512));
+    });
+    auto state = fetch(a.weightMeanBuffer(), 4);
+    near(state[2], expected, 1e-5, "GPU running mean of the weights: second batch");
+    near(state[3], mean(second), 1e-5, "GPU mean of the last batch");
+    const uint32_t zero = 0;
+    must(count.uploadHost(&zero, sizeof(zero)));
+    h.submit([&](VkCommandBuffer cmd) {
+        must(a.recordTrainStep(cmd, db.slice(), count.slice(), n));
+        a.setWeightsFrozen(true);
+        must(a.recordTrainStep(cmd, db.slice(), n));
+        a.setWeightsFrozen(false);
+    });
+    require(fetch(a.weightMeanBuffer(), 4) == state, "empty and frozen steps keep the mean");
+    auto staging = h.staging(a.uploadStagingBytes(), true);
+    h.submit([&](VkCommandBuffer cmd) {
+        must(a.recordReset(cmd, staging.range(), c.seed));
+        must(a.recordTrainStep(cmd, da.slice(), n));
+    });
+    require(fetch(a.weightMeanBuffer(), 4) == ma &&
+                fetch(a.outputGradientsBuffer(), size_t(n) * od) == ga,
+            "reset: the mean starts again with the network");
+    // Without normalization: the absolute weights of 0.2, which the exposure drives into the cap.
+    auto absolute = c;
+    absolute.normalizeTrainingWeight = false;
+    auto old = create(absolute);
+    require(!old.weightMeanBuffer().valid(), "no running mean without normalization");
+    h.submit([&](VkCommandBuffer cmd) { must(old.recordTrainStep(cmd, da.slice(), n)); });
+    const auto go = fetch(old.outputGradientsBuffer(), size_t(n) * od);
+    for (uint32_t i = 0; i < 64; ++i) {
+        std::vector<float> reference(od);
+        computeKlOutputGradient(std::span<const float>(outputs).subspan(size_t(i) * od, od),
+                                c.lobeCount(), dim[i].direction,
+                                trainingWeight(dim[i].incidentRadiance, dim[i].generatingPdf),
+                                reference, c.gradientClip);
+        for (uint32_t j = 0; j < od; ++j)
+            near(double(n) * go[size_t(i) * od + j], reference[j], 1e-3,
+                 "absolute KL output gradient");
+    }
+    auto oldBright = create(absolute);
+    h.submit([&](VkCommandBuffer cmd) { must(oldBright.recordTrainStep(cmd, db.slice(), n)); });
+    require(fetch(oldBright.outputGradientsBuffer(), size_t(n) * od) != go,
+            "absolute weights depend on the exposure");
+    std::cout << "PASS training independent of the exposure (" << capped << " of " << n
+              << " weights capped), running mean, reset\n";
 }
 // Record forms (nothing submitted by CyNPG), frozen weights and reset to a known state.
 void recordFormsTest(Host& h) {
@@ -818,6 +955,7 @@ int run(Host& h, const std::vector<std::string>& names) {
         {"coopvec", coopVecInlineTest},
         {"indirect", indirectWorkTest},
         {"inline-only", inlineOnlyTest},
+        {"exposure", exposureTest},
         {"record-forms", recordFormsTest},
         {"robustness", robustnessTest},
         {"door", doorTest},

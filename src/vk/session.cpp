@@ -24,10 +24,16 @@ struct QueryPC {
     float pad2;
 };
 struct KlPC {
-    uint32_t capacity, outputDim, lobeCount, pad0;
+    uint32_t capacity, outputDim, lobeCount, normalizeWeights;
     float clip, maxWeight, kmax, epsilon;
 };
-static_assert(sizeof(DispatchPC) == 16 && sizeof(QueryPC) == 64 && sizeof(KlPC) == 32);
+struct WeightPC {
+    uint32_t count, indirect;
+    float decay;
+    uint32_t pad;
+};
+static_assert(sizeof(DispatchPC) == 16 && sizeof(QueryPC) == 64 && sizeof(KlPC) == 32 &&
+              sizeof(WeightPC) == 16);
 // Layout of countQuery / countTrain (indirect_dispatch.slang): the active rows, then the
 // VkDispatchIndirectCommand of the 64-thread passes over them.
 constexpr VkDeviceSize kDispatchOffset = 16;
@@ -41,8 +47,9 @@ struct VkNpgSession::Impl : HostAllocated {
     VkContext ctx;
     NpgConfig config;
     VkNetwork net;
-    ComputePass dispatch, prepare, unpack, kl;
+    ComputePass dispatch, prepare, unpack, weightSums, weightMean, kl;
     GpuBuffer queryFeatures, predictions, trainFeatures, gradients, countQuery, countTrain, dummy;
+    GpuBuffer partialSums, meanState; // weights.slang (normalizeTrainingWeight only)
     GpuBuffer guides; // InlineGuide EMA at 0, master at 256 (deviceAddressBuffers only)
     InlineEvalDescBuffer descEma, descMaster;
     uint32_t framesInFlight = 0;
@@ -53,11 +60,19 @@ struct VkNpgSession::Impl : HostAllocated {
             return invalid("upload requires a command buffer");
         if (auto s = net.recordUploadFromCpu(cmd, cpu, staging); !s)
             return s;
+        clearWeightMean(cmd);
         // The host's passes reading the network (inline) follow in the same queue: make the upload
         // (transfers and CyNNL's derivation passes) visible to compute.
         ctx.barrierAllComputeTransfer(cmd);
         initialized = true;
         return {};
+    }
+    // The running mean of the training weights starts again with the network it was measured for.
+    void clearWeightMean(VkCommandBuffer cmd) const {
+        if (!config.normalizeTrainingWeight)
+            return;
+        ctx.barrierAllComputeTransfer(cmd);
+        ctx.table().vkCmdFillBuffer(cmd, meanState.handle(), 0, VK_WHOLE_SIZE, 0);
     }
     Status reset(VkCommandBuffer cmd, const StagingRange& staging, uint64_t seed) {
         NpgConfig c = config;
@@ -185,6 +200,16 @@ struct VkNpgSession::Impl : HostAllocated {
                 return s;
         if (auto s = rows(prepare, cmd, b, &p, countTrain, n, indirect); !s)
             return s;
+        if (config.normalizeTrainingWeight) {
+            const WeightPC wp{n, uint32_t(indirect), config.trainingWeightDecay, 0};
+            const std::array<BufferSlice, 4> wb{samples, countTrain.slice(), partialSums.slice(),
+                                                meanState.slice()};
+            if (auto s = rows(weightSums, cmd, wb, &wp, countTrain, n, indirect); !s)
+                return s;
+            ctx.barrierComputeToCompute(cmd);
+            if (auto s = weightMean.record(cmd, wb, &wp, 1); !s)
+                return s;
+        }
         // Split training (CyNNL 0.3+): forward in training precision -> KL dL/dOutput -> backward,
         // Adam and EMA. The GPU count drives every pass; a count of 0 skips the optimizer step.
         if (auto s = net.recordTrainForwardIndirect(cmd, trainFeatures.slice(), BufferSlice{},
@@ -195,13 +220,14 @@ struct VkNpgSession::Impl : HostAllocated {
         KlPC kp{n,
                 net.outputDim(),
                 config.lobeCount(),
-                0,
+                uint32_t(config.normalizeTrainingWeight),
                 config.gradientClip,
                 config.maxTrainingWeight,
                 config.kappaMax,
                 1e-12f};
-        const std::array<BufferSlice, 4> kb{net.trainOutputsBuffer(), samples, gradients.slice(),
-                                            countTrain.slice()};
+        const std::array<BufferSlice, 5> kb{
+            net.trainOutputsBuffer(), samples, gradients.slice(), countTrain.slice(),
+            config.normalizeTrainingWeight ? meanState.slice() : dummy.slice()};
         if (auto s = rows(kl, cmd, kb, &kp, countTrain, n, indirect); !s)
             return s;
         // The KL pass already applies the batch mean (1/count): gradScale = 1.
@@ -272,7 +298,13 @@ Result<VkNpgSession> VkNpgSession::create(const VkContext& ctx, const VkNpgCreat
     if (info.batchedQueries)
         if (auto s = pass(p->unpack, "cynpg_unpack_lobes", 5, sizeof(QueryPC)); !s)
             return s;
-    if (auto s = pass(p->kl, "cynpg_kl_gradients", 4, sizeof(KlPC)); !s)
+    if (c.normalizeTrainingWeight) {
+        if (auto s = pass(p->weightSums, "cynpg_weight_sums", 4, sizeof(WeightPC)); !s)
+            return s;
+        if (auto s = pass(p->weightMean, "cynpg_weight_mean", 4, sizeof(WeightPC)); !s)
+            return s;
+    }
+    if (auto s = pass(p->kl, "cynpg_kl_gradients", 5, sizeof(KlPC)); !s)
         return s;
     auto alloc = [&](GpuBuffer& b, uint64_t bytes, VkBufferUsageFlags extra = 0) -> Status {
         auto r = GpuBuffer::create(ctx, std::max<uint64_t>(bytes, 64),
@@ -298,6 +330,12 @@ Result<VkNpgSession> VkNpgSession::create(const VkContext& ctx, const VkNpgCreat
         return s;
     if (auto s = alloc(p->gradients, uint64_t(c.maxTrainBatchSize) * c.outputDim() * 4); !s)
         return s;
+    if (c.normalizeTrainingWeight) {
+        if (auto s = alloc(p->partialSums, groups64(c.maxTrainBatchSize) * 4); !s)
+            return s;
+        if (auto s = alloc(p->meanState, 16); !s)
+            return s;
+    }
     if (auto s = alloc(p->countTrain, 64, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT); !s)
         return s;
     if (auto s = alloc(p->dummy, 64); !s)
@@ -354,6 +392,13 @@ Status VkNpgSession::initialize(VkQueue q, VkCommandPool pool) {
     if (!cpu)
         return cpu.status();
     if (auto s = impl_->net.uploadFromCpu(q, pool, cpu.value()); !s)
+        return s;
+    if (auto s = submitOneShot(impl_->ctx, q, pool,
+                               [&](VkCommandBuffer cmd) {
+                                   impl_->clearWeightMean(cmd);
+                                   impl_->ctx.barrierTransferToCompute(cmd);
+                               });
+        !s)
         return s;
     impl_->initialized = true;
     return {};
@@ -436,7 +481,8 @@ void VkNpgSession::beginFrame(uint32_t slot) noexcept {
     if (!impl_ || !impl_->framesInFlight)
         return;
     impl_->net.beginFrame(slot);
-    for (auto* p : {&impl_->dispatch, &impl_->prepare, &impl_->unpack, &impl_->kl})
+    for (auto* p : {&impl_->dispatch, &impl_->prepare, &impl_->unpack, &impl_->weightSums,
+                    &impl_->weightMean, &impl_->kl})
         p->beginFrame(slot);
 }
 InlineBindings VkNpgSession::inlineBindings(bool ema) const {
@@ -498,6 +544,9 @@ const NpgConfig& VkNpgSession::config() const {
 }
 BufferSlice VkNpgSession::outputGradientsBuffer() const {
     return impl_ ? impl_->gradients.slice() : BufferSlice{};
+}
+BufferSlice VkNpgSession::weightMeanBuffer() const {
+    return impl_ && impl_->meanState.valid() ? impl_->meanState.slice(0, 16) : BufferSlice{};
 }
 BufferSlice VkNpgSession::trainOutputsBuffer() const {
     return impl_ ? impl_->net.trainOutputsBuffer() : BufferSlice{};

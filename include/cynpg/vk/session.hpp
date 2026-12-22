@@ -162,6 +162,11 @@ class VkNpgSession {
     [[nodiscard]] const NpgConfig& config() const;
     // dL/dOutput of the last recorded training step, FP32 [count][outputDim], batch-mean scaled.
     [[nodiscard]] BufferSlice outputGradientsBuffer() const;
+    // Running mean of the training weights (NpgConfig::normalizeTrainingWeight; empty without it):
+    // four floats, the accumulated mean, its normalization, the running mean the weights are
+    // divided by, and the mean of the last batch. All zero after an initialization, an upload or a
+    // reset.
+    [[nodiscard]] BufferSlice weightMeanBuffer() const;
     // Network outputs of the last training forward (VkNetwork::trainOutputsBuffer()).
     [[nodiscard]] BufferSlice trainOutputsBuffer() const;
     // Synchronous (tools and tests): submit and wait. In a frame: recordTrainStateReadback and
