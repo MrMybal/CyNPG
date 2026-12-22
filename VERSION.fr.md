@@ -25,6 +25,14 @@ Distribution des sources. Aucun statut stable, alpha ou bêta n’a été établ
   publics, SPIR-V compilé (`CYNPG_SPIRV_DIR`).
 - Manuel hors ligne anglais/français généré avec CyDoc 0.2.0.
 
+## Changements depuis 0.2.0
+
+- **O1.** Un appel indirect (`recordQueryGuideIndirect`, `recordTrainStep` avec un compteur GPU)
+  lance ses propres passes par `vkCmdDispatchIndirect`, à la taille du compteur et non de la
+  capacité : 194 invocations de shader au lieu de 131 137 pour 17 requêtes dans une capacité de
+  65 536. Mêmes résultats. Un programme requis de plus, `cynpg_indirect_dispatch` : un hôte qui livre
+  lui-même le SPIR-V doit l’ajouter.
+
 ## Changements depuis 0.1.0
 
 - Demande CyNNL 0.4 (`find_package(CyNNL 0.4)`, vérification de `CYNNL_VERSION` à la compilation).

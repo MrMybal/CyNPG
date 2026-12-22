@@ -74,6 +74,10 @@ class Host {
         return out;
     }
     void submit(const std::function<void(VkCommandBuffer)>& fn) const;
+    // Submits fn and returns the compute shader invocations it caused (pipeline statistics query),
+    // nullopt, without submitting anything, when the device has no pipelineStatisticsQuery.
+    std::optional<uint64_t>
+    computeInvocations(const std::function<void(VkCommandBuffer)>& fn) const;
     // Destroys the context and the host's own CyNNL objects (saving the pipeline cache); every
     // CyNNL/CyNPG object must be gone. Then returns the allocations still alive through the
     // callbacks (0 expected) and the total made.
@@ -87,6 +91,7 @@ class Host {
     VkPipelineCache cache_ = VK_NULL_HANDLE;
     std::string cachePath_;
     bool coopVecDevice_ = false;
+    bool pipelineStatistics_ = false;
     std::unique_ptr<cynnl::vk::SpirvLibrary> cynnlSpirv_;
     std::unique_ptr<cynpg::vk::SpirvLibrary> cynpgSpirv_;
     std::unique_ptr<cynnl::vk::VkContext> context_;

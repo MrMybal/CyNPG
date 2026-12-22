@@ -165,6 +165,10 @@ Host::Host() {
                                      requirements.missingRequired.front());
         for (const char* e : requirements.extensions)
             coopVecDevice_ = coopVecDevice_ || std::strcmp(e, "VK_NV_cooperative_vector") == 0;
+        VkPhysicalDeviceFeatures supported{};
+        vkGetPhysicalDeviceFeatures(selected, &supported);
+        pipelineStatistics_ = supported.pipelineStatisticsQuery == VK_TRUE;
+        requirements.features2.features.pipelineStatisticsQuery = supported.pipelineStatisticsQuery;
         void* chain = requirements.featureChain();
         float priority = 1;
         VkDeviceQueueCreateInfo qi =
@@ -309,5 +313,36 @@ Staging Host::staging(uint64_t bytes, bool upload) const {
 }
 void Host::submit(const std::function<void(VkCommandBuffer)>& fn) const {
     must(cynnl::vk::submitOneShot(ctx(), queue_, pool_, fn));
+}
+std::optional<uint64_t>
+Host::computeInvocations(const std::function<void(VkCommandBuffer)>& fn) const {
+    if (!pipelineStatistics_)
+        return std::nullopt;
+    VkQueryPoolCreateInfo ci =
+        vkStruct<VkQueryPoolCreateInfo>(VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO);
+    ci.queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS;
+    ci.queryCount = 1;
+    ci.pipelineStatistics = VK_QUERY_PIPELINE_STATISTIC_COMPUTE_SHADER_INVOCATIONS_BIT;
+    VkQueryPool queries = VK_NULL_HANDLE;
+    vkMust(vkCreateQueryPool(device_, &ci, nullptr, &queries), "create query pool");
+    uint64_t invocations = 0;
+    VkResult result = VK_SUCCESS;
+    try {
+        submit([&](VkCommandBuffer cmd) {
+            vkCmdResetQueryPool(cmd, queries, 0, 1);
+            vkCmdBeginQuery(cmd, queries, 0, 0);
+            fn(cmd);
+            vkCmdEndQuery(cmd, queries, 0);
+        });
+        result = vkGetQueryPoolResults(device_, queries, 0, 1, sizeof(invocations), &invocations,
+                                       sizeof(invocations),
+                                       VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+    } catch (...) {
+        vkDestroyQueryPool(device_, queries, nullptr);
+        throw;
+    }
+    vkDestroyQueryPool(device_, queries, nullptr);
+    vkMust(result, "read pipeline statistics");
+    return invocations;
 }
 } // namespace cynpg::test

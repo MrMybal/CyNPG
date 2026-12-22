@@ -2,6 +2,7 @@
 #include "door_runner.hpp"
 #include "host.hpp"
 #include "pass.hpp"
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <cynnl/core/executor.hpp>
@@ -289,6 +290,96 @@ void sessionTest(Host& h, cynnl::ExecutionBackend train) {
             "empty steps leave weights and EMA bit-identical");
     std::cout << "PASS session direct/indirect/inline and training backend="
               << int(session.network().activeTrainBackend()) << '\n';
+}
+// The work of an indirect call follows the GPU count, not the capacity (0.2 ran its own passes over
+// the whole capacity), and its results stay those of a direct call, workgroup folding included.
+void indirectWorkTest(Host& h) {
+    constexpr uint32_t capacity = 65536, trainCapacity = 16384, few = 17, some = 1000;
+    NpgConfig c;
+    c.preset = Preset::Lite;
+    c.maxInferBatchSize = capacity;
+    c.maxTrainBatchSize = trainCapacity;
+    const auto create = [&] {
+        auto s = take(cynpg::vk::VkNpgSession::create(
+            h.ctx(), {c, cynnl::ExecutionBackend::GpuFp16, cynnl::ExecutionBackend::GpuFp16}));
+        must(s.initialize(h.queue(), h.pool()));
+        return s;
+    };
+    auto direct = create(), indirect = create();
+    Rng rng(21);
+    std::vector<GuideQuery> q(capacity);
+    for (auto& x : q)
+        x = {{4 * rng.uniform() - 2, 2 * rng.uniform(), 2 * rng.uniform() - 1}, 0, {0, 1, 0}, 1};
+    std::vector<TrainingSample> ts(trainCapacity);
+    for (uint32_t i = 0; i < trainCapacity; ++i)
+        ts[i] = {q[i],
+                 normalize({rng.uniform() - .5f, rng.uniform() - .5f, rng.uniform() - .5f}),
+                 .1f + rng.uniform(),
+                 {rng.uniform(), rng.uniform(), rng.uniform()},
+                 0};
+    auto qb = h.upload(q), tb = h.upload(ts), count = h.upload(std::vector<uint32_t>{few});
+    const uint64_t lobeBytes = uint64_t(capacity) * c.lobeCount() * sizeof(VmfLobe);
+    auto a = h.buffer(lobeBytes), b = h.buffer(lobeBytes);
+    const auto queryDirect = [&](VkCommandBuffer cmd, uint32_t n) {
+        must(direct.recordQueryGuide(cmd, qb.slice(), a.slice(), n));
+    };
+    const auto queryIndirect = [&](VkCommandBuffer cmd) {
+        must(indirect.recordQueryGuideIndirect(cmd, qb.slice(), b.slice(), count.slice()));
+    };
+    const auto trainDirect = [&](VkCommandBuffer cmd, uint32_t n) {
+        must(direct.recordTrainStep(cmd, tb.slice(), n));
+    };
+    const auto trainIndirect = [&](VkCommandBuffer cmd) {
+        must(indirect.recordTrainStep(cmd, tb.slice(), count.slice()));
+    };
+    const auto queryWork = h.computeInvocations([&](auto cmd) { queryDirect(cmd, few); });
+    if (queryWork) {
+        const auto queryGpu = h.computeInvocations(queryIndirect);
+        const auto trainWork = h.computeInvocations([&](auto cmd) { trainDirect(cmd, few); });
+        const auto trainGpu = h.computeInvocations(trainIndirect);
+        std::cout << "  shader invocations for " << few << " items, direct vs indirect: query "
+                  << *queryWork << " vs " << *queryGpu << " (capacity " << capacity << "), train "
+                  << *trainWork << " vs " << *trainGpu << " (capacity " << trainCapacity << ")\n";
+        require(*queryGpu < *queryWork + capacity / 16,
+                "indirect query: the passes follow the GPU count");
+        require(*trainGpu < *trainWork + trainCapacity / 16,
+                "indirect training: the passes follow the GPU count");
+    } else
+        std::cout << "  SKIP invocation count (no pipelineStatisticsQuery)\n";
+    // Folded dispatches (a device limit of 3 groups in X): the same lobes and the same gradients.
+    must(count.uploadHost(&some, sizeof(some)));
+    direct = create();
+    indirect = create();
+    h.submit([&](VkCommandBuffer cmd) {
+        h.ctx().table().vkCmdFillBuffer(cmd, b.handle(), 0, b.size(), 0);
+        h.ctx().barrierTransferToCompute(cmd);
+        queryDirect(cmd, some);
+        trainDirect(cmd, some);
+    });
+    cynnl::vk::setMaxGroupCountXOverrideForTesting(3);
+    h.submit([&](VkCommandBuffer cmd) {
+        queryIndirect(cmd);
+        trainIndirect(cmd);
+    });
+    cynnl::vk::setMaxGroupCountXOverrideForTesting(0);
+    const size_t active = size_t(some) * c.lobeCount();
+    const auto la = h.read<VmfLobe>(a, active), lb = h.read<VmfLobe>(b, active + c.lobeCount());
+    require(std::memcmp(la.data(), lb.data(), active * sizeof(VmfLobe)) == 0,
+            "indirect query: the direct lobes, folded dispatch included");
+    require(lb[active].weight == 0, "indirect query: rows past the count are untouched");
+    const uint64_t gradientBytes = uint64_t(some) * c.outputDim() * 4;
+    auto ga = h.buffer(gradientBytes), gb = h.buffer(gradientBytes);
+    h.submit([&](VkCommandBuffer cmd) {
+        h.ctx().barrierComputeToTransfer(cmd);
+        for (auto [session, dst] : {std::pair{&direct, &ga}, std::pair{&indirect, &gb}}) {
+            const auto src = session->outputGradientsBuffer();
+            const VkBufferCopy copy{src.offset, 0, gradientBytes};
+            h.ctx().table().vkCmdCopyBuffer(cmd, src.buffer, dst->handle(), 1, &copy);
+        }
+    });
+    require(h.read<float>(ga, some * c.outputDim()) == h.read<float>(gb, some * c.outputDim()),
+            "indirect training: the direct gradients, folded dispatch included");
+    std::cout << "PASS indirect work follows the GPU count, folded dispatches\n";
 }
 // The CoopVec inline path for real: a session whose batched inference runs on CoopVec sets
 // CYNNL_INLINE_FLAG_COOPVEC_READY, so cynpg_coopvec evaluates with cooperative vectors (and the
@@ -655,20 +746,34 @@ int sceneAcceptance(Host& h) {
     }
     return 0;
 }
-int run(Host& h, bool scene) {
-    if (scene)
-        return sceneAcceptance(h);
-    mathTest(h);
-    sessionTest(h, cynnl::ExecutionBackend::GpuFp16);
+void coopMatSessionTest(Host& h) {
     if (h.ctx().capabilities().canUseCoopMat16x16x16)
         sessionTest(h, cynnl::ExecutionBackend::GpuCoopMat);
     else
         std::cout
             << "SKIP CoopMat session (no 16x16x16 cooperative matrices or disabled by host)\n";
-    coopVecInlineTest(h);
-    recordFormsTest(h);
-    robustnessTest(h);
-    doorTest(h);
+}
+// Every test, or only those named on the command line.
+int run(Host& h, const std::vector<std::string>& names) {
+    if (names.size() == 1 && names[0] == "--scene-acceptance")
+        return sceneAcceptance(h);
+    const std::pair<const char*, void (*)(Host&)> tests[] = {
+        {"math", mathTest},
+        {"session", [](Host& host) { sessionTest(host, cynnl::ExecutionBackend::GpuFp16); }},
+        {"coopmat", coopMatSessionTest},
+        {"coopvec", coopVecInlineTest},
+        {"indirect", indirectWorkTest},
+        {"record-forms", recordFormsTest},
+        {"robustness", robustnessTest},
+        {"door", doorTest},
+    };
+    size_t ran = 0;
+    for (const auto& [name, test] : tests)
+        if (names.empty() || std::find(names.begin(), names.end(), name) != names.end()) {
+            test(h);
+            ++ran;
+        }
+    require(names.empty() || ran == names.size(), "unknown test name on the command line");
     return 0;
 }
 } // namespace
@@ -682,7 +787,7 @@ int main(int argc, char** argv) {
     }
     int result = 1;
     try {
-        result = run(*host, argc == 2 && std::string(argv[1]) == "--scene-acceptance");
+        result = run(*host, {argv + 1, argv + argc});
     } catch (const std::exception& e) {
         std::cerr << "FAIL Vulkan: " << e.what() << '\n';
         return 1;
