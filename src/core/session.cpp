@@ -2,8 +2,8 @@
 #include <cynnl/version.hpp>
 #include <cynpg/core/session.hpp>
 
-static_assert(CYNNL_VERSION >= 400 && CYNNL_VERSION < 500,
-              "CyNPG targets the CyNNL 0.4 API (record forms, inline addresses, external SPIR-V)");
+static_assert(CYNNL_VERSION >= 402 && CYNNL_VERSION < 500,
+              "CyNPG targets the CyNNL 0.4 API, from 0.4.2 (shared SPIR-V library)");
 
 namespace cynpg {
 namespace {

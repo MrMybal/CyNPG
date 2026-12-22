@@ -2,13 +2,13 @@
 
 What an engine that compiles CyNPG's sources itself (Cyngine does: it does not read CyNPG's CMake)
 needs to know. Kept up to date with every release; this one describes **CyNPG 0.2.0** on
-**CyNNL 0.4.0**.
+**CyNNL 0.4.2**.
 
 ## Libraries and sources
 
 | Library | Sources | Needs |
 |---|---|---|
-| `cynpg_core` | `src/core/math.cpp`, `src/core/session.cpp`, `src/core/scene.cpp` | `cynnl_core` (CyNNL 0.4) |
+| `cynpg_core` | `src/core/math.cpp`, `src/core/session.cpp`, `src/core/scene.cpp` | `cynnl_core` (CyNNL 0.4.2 or later in 0.4) |
 | `cynpg_vk` | `src/vk/session.cpp`, `src/vk/pass.cpp`, `src/vk/shader_source.cpp` | `cynpg_core`, `cynnl_vk`; private include directory `src/vk/` (`programs.inc`, `pass.hpp`) |
 
 Include directory: `include/`. No file is generated for the engine: the only generated files are
@@ -116,7 +116,7 @@ None of its own (CyNNL's: `pthread` and `dl` on Linux, none on Windows).
 
 | Library | Version | How it is checked |
 |---|---|---|
-| CyNNL | 0.4.0 (`e2d1a90b2505ab5409361ef04d010060493e0131`) | `static_assert(CYNNL_VERSION >= 400 && CYNNL_VERSION < 500)` in `src/core/session.cpp`; `find_package(CyNNL 0.4)` |
+| CyNNL | 0.4.2 (`de0abc1f9f9d9c3d41e84be1cdc6b5e2df7e6b24`) | `static_assert(CYNNL_VERSION >= 402 && CYNNL_VERSION < 500)` in `src/core/session.cpp`; in CMake, CyNNL's shared `cynnl_import(FOR CyNPG VERSION 0.4.2 …)` and `find_package(CyNNL 0.4.2)` |
 
 No third-party code of its own. Configuring downloads nothing (`FETCHCONTENT_FULLY_DISCONNECTED=ON`
 works; slangc comes from `CYNNL_SLANGC_PATH` or the engine's toolchains).

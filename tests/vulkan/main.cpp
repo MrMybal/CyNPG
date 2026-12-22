@@ -9,6 +9,8 @@
 #include <cynnl/core/host_allocator.hpp>
 #include <cynpg/core/scene.hpp>
 #include <cynpg/vk/session.hpp>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <limits>
 
@@ -76,6 +78,64 @@ void mathTest(Host& h) {
             near(values[base + 6 + j], gradient[j], 3e-4, "GPU KL output gradient");
     }
     std::cout << "PASS CPU/GPU PDF, exact samples, KL loss and output gradient\n";
+}
+// cynpg::vk::SpirvLibrary: CyNPG's table, the forwarding of every other name, and what a directory
+// may contain. No device needed.
+void spirvLibraryTest(Host&) {
+    using cynpg::vk::SpirvLibrary;
+    namespace fs = std::filesystem;
+    const auto programs = cynpg::vk::spirvPrograms();
+    require(programs.size() >= 3 && !cynpg::vk::findSpirvProgram("mlp_infer"), "CyNPG's table");
+    std::vector<uint32_t> words{0x07230203u, 0x00010600u, 0, 1, 0};
+    const auto cynnlName = cynnl::vk::spirvPrograms()[0].name;
+    cynnl::vk::SpirvLibrary cynnlSpirv;
+    must(cynnlSpirv.add(cynnlName, words));
+    SpirvLibrary library(&cynnlSpirv);
+    require(library.spirv(cynnlName).size() == words.size(), "other names go to the next source");
+    require(!library.add(cynnlName, words) && !library.add("unknown", words),
+            "only CyNPG's programs are added");
+    must(library.add(programs[0].name, words));
+    require(!library.addBytes(programs[1].name, std::as_bytes(std::span(words)).first(7)) &&
+                bool(library.addBytes(programs[1].name, std::as_bytes(std::span(words)))) &&
+                library.size() == 2,
+            "programs from bytes");
+    // A CyNPG program is never asked to the next source, even when this library lacks it.
+    struct Recorder final : cynnl::vk::IShaderBinarySource {
+        mutable std::string last;
+        std::span<const uint32_t> spirv(std::string_view name) const override {
+            last = name;
+            return {};
+        }
+    } recorder;
+    library.setNext(&recorder);
+    require(library.spirv(programs[2].name).empty() && recorder.last.empty(),
+            "a CyNPG program is not forwarded");
+    require(library.spirv("other").empty() && recorder.last == "other", "forwarded name");
+    SpirvLibrary moved(std::move(library));
+    require(moved.size() == 2 && moved.next() == &recorder &&
+                library.next() == nullptr && // NOLINT(bugprone-use-after-move): documented state
+                library.size() == 0 && library.spirv(programs[0].name).empty(),
+            "a moved-from library is empty");
+    must(library.add(programs[0].name, words));
+    require(library.size() == 1, "a moved-from library can be used again");
+    moved.clear();
+    require(moved.size() == 0, "clear");
+    // Directories: a missing file is skipped or refused; one that is there but cannot be read is an
+    // error in both cases (0.2 took it for a missing one and the host got the wrong diagnosis).
+    const fs::path dir = fs::temp_directory_path() / "cynpg-spirv-library-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const auto file = [&](size_t i) { return dir / (std::string(programs[i].name) + ".spv"); };
+    std::ofstream(file(0), std::ios::binary)
+        .write(reinterpret_cast<const char*>(words.data()), std::streamsize(words.size() * 4));
+    const auto partial = library.loadDirectory(dir);
+    const bool required = bool(library.loadDirectory(dir, true));
+    fs::create_directory(file(1));
+    const bool unreadable = bool(library.loadDirectory(dir));
+    fs::remove_all(dir);
+    require(bool(partial) && partial.value() == 1 && !required, "missing files");
+    require(!unreadable, "a program that is there but cannot be read is an error");
+    std::cout << "PASS SPIR-V library\n";
 }
 // Every inline variant this device can run, against `reference` (batched lobes of the same
 // queries): bound buffers or device addresses (the session's InlineGuide), FP16 module (cynpg) or
@@ -950,6 +1010,7 @@ int run(Host& h, const std::vector<std::string>& names) {
         return sceneAcceptance(h);
     const std::pair<const char*, void (*)(Host&)> tests[] = {
         {"math", mathTest},
+        {"spirv-library", spirvLibraryTest},
         {"session", [](Host& host) { sessionTest(host, cynnl::ExecutionBackend::GpuFp16); }},
         {"coopmat", coopMatSessionTest},
         {"coopvec", coopVecInlineTest},

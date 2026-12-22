@@ -14,7 +14,7 @@ Use a C++20 compiler and CMake 3.24 or newer. The supplied presets require CMake
 
 ```sh
 git clone https://github.com/MrMybal/CyNNL.git
-git -C CyNNL checkout e2d1a90b2505ab5409361ef04d010060493e0131
+git -C CyNNL checkout de0abc1f9f9d9c3d41e84be1cdc6b5e2df7e6b24
 git clone https://github.com/MrMybal/CyNPG.git
 cd CyNPG
 ```

@@ -43,6 +43,13 @@ Source distribution. No stable/alpha/beta designation has been established.
   `trainingWeight()` / `cynpgTrainingWeight()`, and `cynpgImportanceWeight()` /
   `cynpgNormalizedWeight()` in Slang. `TrainStats::meanKl` and `meanWeight` use the new weights. Two
   more required programs, `cynpg_weight_sums` and `cynpg_weight_mean`.
+- **A5. Requires CyNNL 0.4.2.** CyNPG imports CyNNL through the module CyNNL shares
+  (`cynnl_import()`), so several libraries of the family fit in one build: a CyNNL that is already
+  there is checked and reused, and the application's `CYNNL_*` cache options are no longer
+  overwritten. The sources of CyNNL now build in `_cynnl/` instead of `cynnl/`.
+  `cynpg::vk::SpirvLibrary` keeps its interface on top of CyNNL's class: `loadDirectory` now fails on
+  a `.spv` file that exists but cannot be read (0.2 counted it as missing), and its copies no longer
+  use the host allocator.
 
 ## Changes from 0.1.0
 
@@ -56,7 +63,7 @@ Source distribution. No stable/alpha/beta designation has been established.
 
 ## Dependencies and limits
 
-The neural dependency is CyNNL 0.4; its version is independent of CyNPG 0.2.0.
+The neural dependency is CyNNL 0.4 (0.4.2 or later); its version is independent of CyNPG 0.2.0.
 CoopVec inference accepts up to 64 outputs, so CyNPG's 32/48 padded outputs may run on CoopVec.
 Inspect the active backend.
 
