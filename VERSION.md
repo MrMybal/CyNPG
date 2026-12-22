@@ -50,6 +50,9 @@ Source distribution. No stable/alpha/beta designation has been established.
   `cynpg::vk::SpirvLibrary` keeps its interface on top of CyNNL's class: `loadDirectory` now fails on
   a `.spv` file that exists but cannot be read (0.2 counted it as missing), and its copies no longer
   use the host allocator.
+- **B1.** The door scene of the tests and the benchmark weights the light with the same clamped alpha
+  as the sampling. Only its GPU renderer guiding every bounce with an alpha outside [0.25, 0.75] was
+  biased; the benchmark already refused such a value and now says so before creating the device.
 
 ## Changes from 0.1.0
 

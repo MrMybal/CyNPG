@@ -54,6 +54,10 @@ Distribution des sources. Aucun statut stable, alpha ou bêta n’a été établ
   `cynpg::vk::SpirvLibrary` garde son interface au-dessus de la classe de CyNNL : `loadDirectory`
   échoue maintenant sur un fichier `.spv` présent mais illisible (0.2 le comptait comme absent), et
   ses copies n’utilisent plus l’allocateur hôte.
+- **B1.** La scène de la porte (tests et benchmark) pondère la lumière avec le même alpha borné que
+  l’échantillonnage. Seul son rendu GPU guidé à chaque rebond, avec un alpha hors de [0.25, 0.75],
+  était biaisé ; le benchmark refusait déjà une telle valeur et le dit maintenant avant de créer le
+  périphérique.
 
 ## Changements depuis 0.1.0
 

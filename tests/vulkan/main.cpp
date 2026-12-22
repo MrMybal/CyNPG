@@ -913,6 +913,27 @@ void doorTest(Host& h) {
         for (auto p : image.pixels)
             require(finite(p), "finite online/dynamic door image");
     }
+    // The MIS weight of the light uses the alpha of the sampling: both clamp it to [0.25, 0.75].
+    const auto guided = [&](float alpha) {
+        h.submit([&](VkCommandBuffer cmd) {
+            runner.recordPrepare(cmd, door);
+            must(session.recordQueryGuide(cmd, runner.queries.slice(), runner.lobes.slice(),
+                                          size * size));
+            runner.recordRender(cmd, door, 16, 77, true, alpha);
+        });
+        return runner.download(h.queue(), h.pool());
+    };
+    const auto same = [](const scene::Image& a, const scene::Image& b) {
+        return std::memcmp(a.pixels.data(), b.pixels.data(), a.pixels.size() * sizeof(Vec3)) == 0;
+    };
+    const auto low = guided(.25f), high = guided(.75f);
+    require(!same(low, high), "alpha changes the guided image");
+    const double bias = scene::relativeMse(guided(.9f), high);
+    require(same(guided(.9f), high) && same(guided(.1f), low) &&
+                same(guided(std::numeric_limits<float>::quiet_NaN()), guided(.5f)),
+            ("an alpha out of range renders as the clamped one (relative MSE " +
+             std::to_string(bias) + " at 0.9)")
+                .c_str());
     // Independent repetitions test the first-frame estimator, including null
     // below-hemisphere guide events, on the actual indirect path tracer.
     double sb = 0, sg = 0, qb = 0, qg = 0;
